@@ -51,7 +51,7 @@ function publicMess(mess: Mess) {
   return { ...mess, people: mess.people.map(({ invite, ...person }) => person) };
 }
 api.all("/api/ledger", async (req, res) => {
-  const session = await auth().api.getSession({ headers: new Headers(req.headers as Record<string, string>) });
+  const session = await (await auth()).api.getSession({ headers: new Headers(req.headers as Record<string, string>) });
   check(session, "Please sign in.", 401);
   const email = session.user.email.toLowerCase();
   const record = await readMess();

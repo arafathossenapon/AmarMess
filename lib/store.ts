@@ -8,6 +8,7 @@ import { hashCode, validCode } from "./invite";
 
 const globalDb = globalThis as typeof globalThis & {
   messAuth?: ReturnType<typeof makeAuth>;
+  messAuthClient?: MongoClient;
   messConnection?: ReturnType<typeof mongoose.connect>;
 };
 const database = () => process.env.MONGODB_DB || "amarmess";
@@ -15,8 +16,7 @@ function uri() {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required");
   return process.env.MONGODB_URI;
 }
-function makeAuth() {
-  const client = new MongoClient(uri());
+function makeAuth(client: MongoClient) {
   if (!process.env.BETTER_AUTH_SECRET || !process.env.BETTER_AUTH_URL) throw new Error("Better Auth configuration is required");
   return betterAuth({
     secret: process.env.BETTER_AUTH_SECRET,
@@ -38,9 +38,18 @@ function makeAuth() {
     },
   });
 }
-export const auth = () => globalDb.messAuth ??= makeAuth();
+export async function auth() {
+  const client = globalDb.messAuthClient ??= new MongoClient(uri(), {
+    serverSelectionTimeoutMS: 8000,
+    maxPoolSize: 8,
+  });
+  // Wait for a usable topology before the adapter starts making database calls.
+  // MongoClient connects again when its cached topology has closed.
+  await client.connect();
+  return globalDb.messAuth ??= makeAuth(client);
+}
 export async function issueMemberReset(email: string, joinedAfter?: string) {
-  const { internalAdapter } = await auth().$context;
+  const { internalAdapter } = await (await auth()).$context;
   const account = await internalAdapter.findUserByEmail(email, { includeAccounts: true });
   if (!account?.accounts.some(item => item.providerId === "credential") ||
       (joinedAfter && account.user.createdAt.toISOString() < joinedAfter)) return null;
