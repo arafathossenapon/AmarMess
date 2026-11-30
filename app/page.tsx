@@ -489,7 +489,7 @@ function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolea
       {archive && <Balances mess={mess} period={period} />}
       <div className="tabs ledger-tabs" role="group" aria-label="Ledger categories">{(Object.keys(kindLabels) as Entry["kind"][]).map(key => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setLimit(20); }}>{kindLabels[key]}</button>)}</div>
       {records.length ? (kind === "meal"
-        ? <DailyMealTable mess={mess} records={records} limit={limit} />
+        ? <DailyMealTable mess={mess} records={records} limit={limit} editable={manager && period.id === active?.id} save={save} />
         : <ul className="deposit-cards">{records.slice(0, limit).map(row => <LedgerCostCard key={row.id} row={row} mess={mess} editable={manager && period.id === active?.id} save={save} />)}</ul>)
         : <p>No {kindLabels[kind].toLowerCase()} recorded.</p>}
       {kind === "meal" && manager && period.id === active?.id && records.length > 0 && <details><summary>Remove a meal entry</summary>
@@ -568,20 +568,61 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
     </>}
   </li>;
 }
-function DailyMealTable({ mess, records, limit }: { mess: Mess; records: Entry[]; limit: number }) {
-  const byDate = new Map<string, Record<string, Counts>>();
-  for (const row of records) byDate.set(row.date, { ...byDate.get(row.date), ...row.counts });
+function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; records: Entry[]; limit: number; editable: boolean; save: Save }) {
+  type MealCell = { entry: string; counts: Counts };
+  const [editing, setEditing] = useState<(MealCell & { person: Person; day: string }) | null>(null);
+  const [failed, setFailed] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (editing) dialog.current?.showModal();
+  }, [editing]);
+
+  const byDate = new Map<string, Record<string, MealCell>>();
+  for (const row of records) {
+    const meals = byDate.get(row.date) ?? {};
+    for (const [member, counts] of Object.entries(row.counts ?? {})) {
+      meals[member] = { entry: row.id, counts };
+    }
+    byDate.set(row.date, meals);
+  }
   function cells(counts: Counts) {
     return <>{slots.map(slot => <div key={slot}>{labels[slot]} {quantity(counts[slot])}</div>)}<strong>Total {quantity(totalMeals(counts))}</strong></>;
   }
-  return <div className="table-wrap"><table className="daily-meals"><thead><tr>
+  return <><div className="table-wrap"><table className="daily-meals"><thead><tr>
     <th scope="col">Date</th><th scope="col">Total meals</th>{mess.people.map(person => <th scope="col" key={person.id}>{person.name}</th>)}
   </tr></thead><tbody>{[...byDate].slice(0, limit).map(([day, rows]) => {
     const totals = { ...zero };
-    for (const counts of Object.values(rows)) for (const slot of slots) totals[slot] += counts[slot];
+    for (const { counts } of Object.values(rows)) for (const slot of slots) totals[slot] += counts[slot];
     return <tr key={day}><th scope="row">{formatDate(day)}</th><td>{cells(totals)}</td>
-      {mess.people.map(person => <td key={person.id}>{cells(rows[person.id] ?? zero)}</td>)}</tr>;
-  })}</tbody></table></div>;
+      {mess.people.map(person => {
+        const meal = rows[person.id];
+        return <td key={person.id}>
+          {cells(meal?.counts ?? zero)}
+          {editable && meal && <button type="button" className="deposit-action secondary meal-edit-action"
+            aria-label={`Edit meal for ${person.name} on ${formatDate(day)}`} aria-haspopup="dialog"
+            onClick={() => { setFailed(false); setEditing({ ...meal, person, day }); }}>
+            <Pencil size={18} aria-hidden />
+          </button>}
+        </td>;
+      })}</tr>;
+  })}</tbody></table></div>
+    {editing && <dialog ref={dialog} className="meal-default-dialog deposit-dialog" aria-labelledby="edit-meal-title" onClose={() => setEditing(null)}>
+      <h2 id="edit-meal-title">Edit meal</h2>
+      <p>{editing.person.name} · {formatDate(editing.day)}</p>
+      {failed && <p className="notice error" role="alert">The meal could not be saved. Close this window to see the error.</p>}
+      <Form label="Update" action={form => ({ op: "updateMeal", entry: editing.entry, member: editing.person.id, counts: values(form) })}
+        save={async payload => {
+          setFailed(false);
+          const saved = await save(payload);
+          if (saved) dialog.current?.close();
+          else setFailed(true);
+          return saved;
+        }}>
+        <MealFields counts={editing.counts} />
+        <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+      </Form>
+    </dialog>}
+  </>;
 }
 function StartMonth({ period, manager, save, onStarted }: { period?: Period; manager: boolean; save: Save; onStarted: () => void }) {
   return <Panel title="Start new month">{manager ? <>

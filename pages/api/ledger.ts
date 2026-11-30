@@ -35,6 +35,7 @@ const actions = z.discriminatedUnion("op", [
   z.object({ op: z.literal("bazar"), member: id, date, remove: z.boolean() }),
   z.object({ op: z.literal("deposit"), date, member: id, amount: z.number().int().min(-100000000).max(100000000), note: text }),
   z.object({ op: z.literal("meal"), date, counts: z.record(id, counts) }),
+  z.object({ op: z.literal("updateMeal"), entry: id, member: id, counts }),
   z.object({ op: z.literal("mealDefaults"), counts }),
   z.object({ op: z.literal("food"), date, cost: cash, shoppers: z.array(id).min(1), credit: z.boolean(), note: text }),
   z.object({ op: z.literal("shared"), date, cost: cash, members: z.array(id).min(1), note: text }),
@@ -187,6 +188,13 @@ api.all("/api/ledger", async (req, res) => {
       }
       current().entries = current().entries.filter(row => row.kind !== "meal" || Object.keys(row.counts ?? {}).length);
       entry({ kind: "meal", date: a.date, counts: a.counts });
+      break;
+    }
+    case "updateMeal": {
+      manage();
+      const meal = current().entries.find(row => row.id === a.entry && row.kind === "meal");
+      check(meal?.counts?.[a.member], "Meal entry not found.");
+      meal.counts[a.member] = a.counts;
       break;
     }
     case "food": {
