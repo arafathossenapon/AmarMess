@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createAuthClient } from "better-auth/react";
-import { ArrowUpRight, Bell, CalendarDays, CircleDollarSign, LayoutDashboard, LogOut, Menu, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Bell, CalendarDays, CircleDollarSign, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
 import { activePeriod, dhakaNow, kindLabels, money, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Mess, type Period, type Person } from "../lib/domain";
 
 const auth = createAuthClient();
@@ -532,11 +532,11 @@ function DepositCard({ row, mess, editable, save }: { row: Entry; mess: Mess; ed
       {row.note && <p>{row.note}</p>}
     </div>
     {editable && <>
-      <button type="button" className="text-button deposit-action" onClick={() => {
+      <button type="button" className="deposit-action secondary" aria-label="Edit deposit" title="Edit deposit" aria-haspopup="dialog" onClick={() => {
         setFailed(false);
         dialog.current?.querySelector("form")?.reset();
         dialog.current?.showModal();
-      }}>Remove entry</button>
+      }}><Pencil size={18} aria-hidden /></button>
       <dialog ref={dialog} className="meal-default-dialog deposit-dialog" aria-labelledby={`deposit-${row.id}`}>
         <h2 id={`deposit-${row.id}`}>Update deposit info</h2>
         <p>{amounts.map(([id]) => nameOf(mess, id)).join(", ")} · {formatDate(row.date)}</p>

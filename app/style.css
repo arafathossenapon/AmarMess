@@ -235,7 +235,10 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
   background: var(--surface);
   scrollbar-width: thin;
 }
-.ledger-tabs button { flex: 0 0 auto; }
+.ledger-tabs button { flex: 0 0 auto; text-align: center; }
+@container (min-width: 640px) {
+  .ledger-tabs button { flex: 1 1 0; }
+}
 @media (max-width: 940px) {
   .ledger-tabs { top: 65px; }
 }
@@ -247,10 +250,6 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .deposit-date span, .deposit-card time { font-size: .8rem; }
 .deposit-card time { color: var(--muted); }
 .deposit-card-body { overflow-wrap: anywhere; }
-.deposit-action { font-size: .8rem; }
+.deposit-action { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
 .deposit-dialog form { grid-template-columns: minmax(0, 1fr); }
 .deposit-dialog .actions { margin: 0; }
-@media (max-width: 420px) {
-  .deposit-card { grid-template-columns: auto minmax(0, 1fr); }
-  .deposit-action { grid-column: 2; justify-self: start; }
-}
