@@ -40,6 +40,11 @@ const actions = z.discriminatedUnion("op", [
   z.object({ op: z.literal("shared"), date, cost: cash, members: z.array(id).min(1), note: text }),
   z.object({ op: z.literal("individual"), date, amounts: z.record(id, cash), note: text }),
   z.object({ op: z.literal("updateDeposit"), entry: id, amounts: z.record(id, z.number().int().min(-100000000).max(100000000)), note: text }),
+  z.object({ op: z.literal("updateExpense"), entry: id, changes: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("food"), cost: cash, note: text }),
+    z.object({ kind: z.literal("shared"), cost: cash, note: text }),
+    z.object({ kind: z.literal("individual"), amounts: z.record(id, cash), note: text }),
+  ]) }),
   z.object({ op: z.literal("removeEntry"), entry: id }),
 ]);
 class InputError extends Error {
@@ -209,6 +214,29 @@ api.all("/api/ledger", async (req, res) => {
       check(Object.keys(a.amounts).length === members.length && members.every(id => a.amounts[id] !== undefined && a.amounts[id] !== 0), "Enter a nonzero amount for each member on this deposit.");
       deposit.amounts = a.amounts;
       deposit.note = a.note;
+      break;
+    }
+    case "updateExpense": {
+      manage();
+      const changes = a.changes;
+      const expense = current().entries.find(row => row.id === a.entry && row.kind === changes.kind);
+      check(expense, "Expense not found.");
+      if (changes.kind === "individual") {
+        const members = Object.keys(expense.amounts ?? {});
+        check(members.length && Object.keys(changes.amounts).length === members.length &&
+          members.every(id => changes.amounts[id] !== undefined), "Enter an amount for each member on this expense.");
+        expense.amounts = changes.amounts;
+      } else if (expense.cost !== changes.cost) {
+        if (changes.kind === "shared") {
+          const members = Object.keys(expense.amounts ?? {});
+          check(members.length, "No members are assigned to this shared expense.");
+          expense.amounts = split(changes.cost, Object.fromEntries(members.map(id => [id, 1])));
+        } else if (Object.keys(expense.credits ?? {}).length) {
+          expense.credits = split(changes.cost, Object.fromEntries(Object.keys(expense.credits!).map(id => [id, 1])));
+        }
+        expense.cost = changes.cost;
+      }
+      expense.note = changes.note;
       break;
     }
     case "removeEntry":
