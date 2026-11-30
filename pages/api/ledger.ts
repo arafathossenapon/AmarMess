@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth, createMess, issueMemberReset, readMess, writeMess } from "../../lib/store";
 import { importLedger, importSchema } from "../../lib/ledger-import";
 import { hashCode } from "../../lib/invite";
-import { activePeriod, dhakaNow, split, summarize, type Entry, type Mess, type Permission } from "../../lib/domain";
+import { activePeriod, dhakaNow, profilePhotoBytes, split, summarize, type Entry, type Mess, type Permission } from "../../lib/domain";
 
 export const config = { api: { bodyParser: false, responseLimit: false } };
 const api = express();
@@ -20,6 +20,14 @@ const counts = z.object({ breakfast: units, lunch: units, dinner: units });
 const cash = z.number().int().min(1).max(100000000);
 const text = z.string().max(500).optional();
 const permissions = z.array(z.enum(["deposit", "meal", "expense"])).max(3);
+const photoPrefix = "data:image/jpeg;base64,";
+const profilePhoto = z.string().max(photoPrefix.length + 4 * Math.ceil(profilePhotoBytes / 3)).refine(value => {
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return false;
+  const bytes = Buffer.from(value.slice(photoPrefix.length), "base64");
+  return bytes.length >= 5 && bytes.length <= profilePhotoBytes &&
+    bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 &&
+    bytes.at(-2) === 255 && bytes.at(-1) === 217;
+});
 const actions = z.discriminatedUnion("op", [
   z.object({ op: z.literal("setup"), name: title }),
   z.object({ op: z.literal("import"), ledger: importSchema }),
@@ -31,6 +39,8 @@ const actions = z.discriminatedUnion("op", [
   z.object({ op: z.literal("manager"), member: id }),
   z.object({ op: z.literal("memberReset"), member: id }),
   z.object({ op: z.literal("profile"), name: title, phone: z.string().max(32) }),
+  z.object({ op: z.literal("profileLanguage"), language: z.enum(["en", "bn"]) }),
+  z.object({ op: z.literal("profilePhoto"), photo: profilePhoto.nullable() }),
   z.object({ op: z.literal("delete"), name: title }),
   z.object({ op: z.literal("bazar"), member: id, date, remove: z.boolean() }),
   z.object({ op: z.literal("deposit"), date, member: id, amount: z.number().int().min(-100000000).max(100000000), note: text }),
@@ -155,6 +165,11 @@ api.all("/api/ledger", async (req, res) => {
     }
     case "manager": manage(); mess.manager = member(a.member).id; break;
     case "profile": user.name = a.name; user.phone = a.phone; break;
+    case "profileLanguage": user.language = a.language; break;
+    case "profilePhoto":
+      if (a.photo === null) delete user.photo;
+      else user.photo = a.photo;
+      break;
     case "delete":
       manage();
       check(a.name === mess.name, "Enter the exact mess name.");

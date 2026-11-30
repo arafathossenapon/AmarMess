@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createAuthClient } from "better-auth/react";
 import { ArrowUpRight, Bell, CalendarDays, CircleDollarSign, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
-import { activePeriod, dhakaNow, kindLabels, money, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Mess, type Period, type Person } from "../lib/domain";
+import { activePeriod, dhakaNow, kindLabels, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
+import { LanguageContext, translate, useText } from "./language";
 
 const auth = createAuthClient();
 const nav = [
@@ -23,10 +24,12 @@ const labels = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
 const nameOf = (mess: Mess, id: string) => mess.people.find(person => person.id === id)?.name ?? "Member";
 const formatDate = (date: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Dhaka" }).format(new Date(date));
 function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="panel"><h2>{title}</h2>{children}</section>;
+  const t = useText();
+  return <section className="panel"><h2>{t(title)}</h2>{children}</section>;
 }
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}</label>;
+  const t = useText();
+  return <label className="field"><span>{t(label)}</span>{children}</label>;
 }
 function DateField({ value, min, max }: { value?: string; min?: string; max?: string }) {
   return <Field label="Date"><input type="date" name="date" required defaultValue={value ?? dhakaNow().date} min={min} max={max} /></Field>;
@@ -35,7 +38,8 @@ function MoneyField({ name = "amount", label = "Amount (BDT)", signed = false, r
   return <Field label={label}><input name={name} type="number" step="0.01" min={signed ? -1000000 : 0} max={1000000} placeholder="0.00" required={required} /></Field>;
 }
 function Notes({ label = "Note" }: { label?: string }) {
-  return <Field label={label}><textarea name="note" rows={3} maxLength={500} placeholder="Optional" /></Field>;
+  const t = useText();
+  return <Field label={label}><textarea name="note" rows={3} maxLength={500} placeholder={t("Optional")} /></Field>;
 }
 function MealFields({ counts = zero, prefix = "" }: { counts?: Counts; prefix?: string }) {
   return <div className="meal-fields">{slots.map(slot => <Field key={slot} label={labels[slot]}>
@@ -43,13 +47,15 @@ function MealFields({ counts = zero, prefix = "" }: { counts?: Counts; prefix?: 
   </Field>)}</div>;
 }
 function MemberSelect({ people, name = "member" }: { people: Person[]; name?: string }) {
-  return <Field label="Member"><select name={name} required defaultValue=""><option disabled value="">Select a member</option>
+  const t = useText();
+  return <Field label="Member"><select name={name} required defaultValue=""><option disabled value="">{t("Select a member")}</option>
     {people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></Field>;
 }
 function Check({ name, children, value, checked }: { name: string; children: ReactNode; value?: string; checked?: boolean }) {
   return <label className="check"><input name={name} type="checkbox" value={value} defaultChecked={checked} />{children}</label>;
 }
 function Form({ children, label, action, save, danger, resetOnSuccess }: { children: ReactNode; label: string; action: (data: FormData) => Payload; save: Save; danger?: boolean; resetOnSuccess?: boolean }) {
+  const t = useText();
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -61,7 +67,7 @@ function Form({ children, label, action, save, danger, resetOnSuccess }: { child
       if (saved && resetOnSuccess) form.reset();
     } finally { setBusy(false); }
   }
-  return <form onSubmit={submit}>{children}<button className={danger ? "danger" : "primary"} disabled={busy}>{busy ? "Saving…" : label}</button></form>;
+  return <form onSubmit={submit}>{children}<button className={danger ? "danger" : "primary"} disabled={busy}>{t(busy ? "Saving…" : label)}</button></form>;
 }
 function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; error: string; setError: (error: string) => void }) {
   const [register, setRegister] = useState(false);
@@ -191,15 +197,17 @@ export default function Home() {
   if (!state) return <Login onLogin={load} error={error} setError={setError} />;
   const mess = state.mess;
   const user = mess?.people.find(person => person.id === state.member);
+  const language = user?.language ?? "en";
+  const t = (text: string) => translate(language, text);
   const period = mess ? activePeriod(mess) : undefined;
   const manager = !!user && mess?.manager === user.id;
   const can = (permission: "deposit" | "meal" | "expense") => manager || !!user?.permissions.includes(permission);
   const shortcuts = [nav[0], nav[2], nav[4], ...accountNav];
-  const navigation = <><nav aria-label="Workspace">{nav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
-      <Icon size={19} />{item}</button>)}</nav><nav className="account-nav" aria-label="Account">{accountNav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}><Icon size={19} />{item}</button>)}</nav><button className="logout" onClick={logout}><LogOut size={18} /> Sign out</button></>;
-  return <div className="shell">
+  const navigation = <><nav aria-label={t("Workspace")}>{nav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
+      <Icon size={19} />{t(item)}</button>)}</nav><nav className="account-nav" aria-label={t("Account")}>{accountNav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}><Icon size={19} />{t(item)}</button>)}</nav><button className="logout" onClick={logout}><LogOut size={18} /> {t("Sign out")}</button></>;
+  return <LanguageContext.Provider value={language}><div className="shell" lang={language}>
     <aside><div className="sidebar-header">
-      <button type="button" className="mobile-menu secondary" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="workspace-drawer" onClick={() => {
+      <button type="button" className="mobile-menu secondary" aria-label={t("Open menu")} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="workspace-drawer" onClick={() => {
         drawer.current?.showModal();
         setMenuOpen(true);
       }}><Menu size={23} aria-hidden /></button>
@@ -208,14 +216,14 @@ export default function Home() {
     <dialog ref={drawer} id="workspace-drawer" className="workspace-drawer" aria-labelledby="drawer-title"
       onClose={() => setMenuOpen(false)} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="drawer-content">
-        <header><h2 id="drawer-title">Menu</h2><button type="button" className="secondary" aria-label="Close menu" autoFocus onClick={() => drawer.current?.close()}><X size={20} aria-hidden /></button></header>
+        <header><h2 id="drawer-title">{t("Menu")}</h2><button type="button" className="secondary" aria-label={t("Close menu")} autoFocus onClick={() => drawer.current?.close()}><X size={20} aria-hidden /></button></header>
         <div className="sidebar-links">{navigation}</div>
       </div>
     </dialog>
     <main className="workspace" ref={workspace}>
-      <header className="top"><div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? page : "Set up AmarMess"}</h1></div>{user && <div className="identity"><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><div>{user.name}<small>{manager ? "Manager" : "Member"}</small></div></div>}</header>
+      <header className="top"><div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : "Set up AmarMess"}</h1></div>{user && <div className="identity"><MemberAvatar person={user} /><div>{user.name}<small>{t(manager ? "Manager" : "Member")}</small></div></div>}</header>
       {error && <div role="alert" className="notice error">{error}</div>}
-      {feedback && <div role="status" className="notice">{feedback}</div>}
+      {feedback && <div role="status" className="notice">{t(feedback)}</div>}
       {!mess ? <Panel title="Create your mess"><Form save={save} label="Create mess" action={form => ({ op: "setup", name: str(form, "name") })}>
         <Field label="Mess name"><input name="name" required minLength={2} maxLength={90} /></Field>
       </Form></Panel> : user && <>
@@ -239,14 +247,20 @@ export default function Home() {
         <EntryConfirmation kind={entryConfirmation} onClose={() => setEntryConfirmation(null)}
           onHome={() => go("Home")} onAddMore={() => workspace.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus()} />}
     </main>
-    {mess && user && <nav className="mobile-shortcuts" aria-label="Quick navigation">
+    {mess && user && <nav className="mobile-shortcuts" aria-label={t("Quick navigation")}>
       {shortcuts.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
-        <Icon size={20} aria-hidden /><span>{item === "Active Month Details" ? "Ledger" : item === "Add Meal" ? "Meals" : item}</span>
+        <Icon size={20} aria-hidden /><span>{t(item === "Active Month Details" ? "Ledger" : item === "Add Meal" ? "Meals" : item)}</span>
       </button>)}
     </nav>}
-  </div>;
+  </div></LanguageContext.Provider>;
+}
+function MemberAvatar({ person }: { person: Person }) {
+  return <span className="avatar" aria-hidden>
+    {person.photo ? <img src={person.photo} alt="" /> : person.name.slice(0, 1).toUpperCase()}
+  </span>;
 }
 function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Period; user: Person; save: Save; go: (page: Page) => void }) {
+  const t = useText();
   if (!period) return <Panel title="Your ledger is ready"><p>Start an accounting period to track meals and expenses.</p><button className="primary" onClick={() => go("All Month Details")}>View accounting periods</button></Panel>;
   const { members, totals } = summarize(period, mess.people);
   const mine = members[user.id];
@@ -259,53 +273,54 @@ function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Perio
   return <div className="stack">
     <div className="dashboard-grid">
       <section className="panel mess-summary">
-        <header className="summary-header"><div><h2>{period.name}</h2><p>{mess.name} · Started {formatDate(period.start)}</p></div><span>Active</span></header>
+        <header className="summary-header"><div><h2>{period.name}</h2><p>{mess.name} · {t("Started")} {formatDate(period.start)}</p></div><span>{t("Active")}</span></header>
         <div className="summary-body"><dl>{[
           { label: "Mess balance", value: money(totals.balance), Icon: Wallet },
           { label: "Opening balance", value: money(totals.opening), Icon: Wallet, hidden: !totals.opening },
           { label: "Total deposits", value: money(totals.deposits), Icon: CircleDollarSign },
           { label: "Total meals", value: quantity(totals.meals), Icon: Soup },
           { label: "Meal costs", value: money(totals.food), Icon: ShoppingBasket },
-          { label: "Meal rate", value: totals.meals ? money(totals.rate) : "Pending meals", Icon: CircleDollarSign },
+          { label: "Meal rate", value: totals.meals ? money(totals.rate) : t("Pending meals"), Icon: CircleDollarSign },
           { label: "Individual costs", value: money(totals.individual), Icon: UserRound },
           { label: "Shared costs", value: money(totals.shared), Icon: Users },
-        ].filter(row => !row.hidden).map(({ label, value, Icon }) => <div key={label}><dt><Icon size={16} aria-hidden />{label}</dt><dd>{value}</dd></div>)}</dl>
-        <button className="secondary summary-link" onClick={() => go("Active Month Details")}>View ledger <ArrowUpRight size={16} aria-hidden /></button></div>
+        ].filter(row => !row.hidden).map(({ label, value, Icon }) => <div key={label}><dt><Icon size={16} aria-hidden />{t(label)}</dt><dd>{value}</dd></div>)}</dl>
+        <button className="secondary summary-link" onClick={() => go("Active Month Details")}>{t("View ledger")} <ArrowUpRight size={16} aria-hidden /></button></div>
       </section>
       <div className="stack">
-        <section className="personal-summary"><h2>My summary</h2>
-          <div className="stats">{stats.map(({ name, value, Icon }) => <div className="stat" key={name}><Icon size={19} aria-hidden /><strong>{value}</strong><p>{name}</p></div>)}</div>
+        <section className="personal-summary"><h2>{t("My summary")}</h2>
+          <div className="stats">{stats.map(({ name, value, Icon }) => <div className="stat" key={name}><Icon size={19} aria-hidden /><strong>{value}</strong><p>{t(name)}</p></div>)}</div>
         </section>
         <Panel title="My bazar dates"><BazarDates mess={mess} period={period} person={user} editable save={save} /></Panel>
       </div>
     </div>
-    <section><h2>All members · {mess.people.length}</h2><div className="member-grid member-balance-grid">{mess.people.map(person => {
+    <section><h2>{t("All members")} · {mess.people.length}</h2><div className="member-grid member-balance-grid">{mess.people.map(person => {
       const row = members[person.id];
       const balanceClass = row.balance < 0 ? "negative" : row.balance > 0 ? "positive" : "";
       return <article className="panel member-balance-card" key={person.id}>
         <header className="member-balance-header">
           <div className="identity">
-            <span className="avatar" aria-hidden>{person.name.slice(0, 1).toUpperCase()}</span>
-            <div><h3>{person.name}</h3><p className={balanceClass}>{row.balance < 0 ? "Owes" : row.balance > 0 ? "Receives" : "Settled"}</p></div>
+            <MemberAvatar person={person} />
+            <div><h3>{person.name}</h3><p className={balanceClass}>{t(row.balance < 0 ? "Owes" : row.balance > 0 ? "Receives" : "Settled")}</p></div>
           </div>
-          <div className="member-balance"><span>Balance</span><strong className={balanceClass}>{money(row.balance)}</strong></div>
+          <div className="member-balance"><span>{t("Balance")}</span><strong className={balanceClass}>{money(row.balance)}</strong></div>
         </header>
         <dl className="member-balance-details">
-          <div><dt>Meals</dt><dd>{quantity(row.meals)}</dd></div>
-          <div><dt>Deposits</dt><dd>{money(row.deposits)}</dd></div>
-          <div><dt>Opening balance</dt><dd>{money(row.opening)}</dd></div>
-          <div><dt>Meal cost</dt><dd>{money(row.food)}</dd></div>
-          <div><dt>Individual cost</dt><dd>{money(row.individual)}</dd></div>
-          <div><dt>Shared cost</dt><dd>{money(row.shared)}</dd></div>
-          <div className="member-balance-total"><dt>Total cost</dt><dd>{money(row.expense)}</dd></div>
+          <div><dt>{t("Meals")}</dt><dd>{quantity(row.meals)}</dd></div>
+          <div><dt>{t("Deposits")}</dt><dd>{money(row.deposits)}</dd></div>
+          <div><dt>{t("Opening balance")}</dt><dd>{money(row.opening)}</dd></div>
+          <div><dt>{t("Meal cost")}</dt><dd>{money(row.food)}</dd></div>
+          <div><dt>{t("Individual cost")}</dt><dd>{money(row.individual)}</dd></div>
+          <div><dt>{t("Shared cost")}</dt><dd>{money(row.shared)}</dd></div>
+          <div className="member-balance-total"><dt>{t("Total cost")}</dt><dd>{money(row.expense)}</dd></div>
         </dl>
       </article>;
     })}</div></section>
   </div>;
 }
 function BazarDates({ mess, period, person, editable, save }: { mess: Mess; period?: Period; person: Person; editable: boolean; save: Save }) {
+  const t = useText();
   const dates = mess.bazar.filter(row => row.member === person.id && row.period === period?.id).sort((a, b) => a.date.localeCompare(b.date));
-  return <div>{dates.length ? <ul className="compact">{dates.map(row => <li key={row.date}>{formatDate(row.date)} {editable && <button className="text-button" onClick={() => save({ op: "bazar", member: person.id, date: row.date, remove: true })}>Remove</button>}</li>)}</ul> : <p>No bazar dates set.</p>}
+  return <div>{dates.length ? <ul className="compact">{dates.map(row => <li key={row.date}>{formatDate(row.date)} {editable && <button className="text-button" onClick={() => save({ op: "bazar", member: person.id, date: row.date, remove: true })}>{t("Remove")}</button>}</li>)}</ul> : <p>{t("No bazar dates set.")}</p>}
     {editable && period && <Form save={save} label="Set bazar date" action={f => ({ op: "bazar", member: person.id, date: str(f, "date"), remove: false })}><DateField min={period.start} /></Form>}
   </div>;
 }
@@ -319,22 +334,24 @@ function Balances({ mess, period }: { mess: Mess; period: Period }) {
 function EntryConfirmation({ kind, onClose, onHome, onAddMore }: {
   kind: "meal" | "deposit"; onClose: () => void; onHome: () => void; onAddMore: () => void;
 }) {
+  const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   return <dialog ref={dialog} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" onClose={onClose}>
-    <h2 id="entry-confirmation-title">{kind === "meal" ? "Meal added successfully" : "Deposit added successfully"}</h2>
+    <h2 id="entry-confirmation-title">{t(kind === "meal" ? "Meal added successfully" : "Deposit added successfully")}</h2>
     <div className="actions">
-      <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Close</button>
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onHome(); }}>Go to Home</button>
+      <button type="button" className="secondary" onClick={() => dialog.current?.close()}>{t("Close")}</button>
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
       <button type="button" className="primary" onClick={() => { dialog.current?.close(); onAddMore(); }}>
-        {kind === "meal" ? "Add more meals" : "Add another deposit"}
+        {t(kind === "meal" ? "Add more meals" : "Add another deposit")}
       </button>
     </div>
   </dialog>;
 }
 function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save }) {
+  const t = useText();
   const today = dhakaNow().date;
   const [day, setDay] = useState(today);
   const [who, setWho] = useState("all");
@@ -349,10 +366,10 @@ function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save 
       setSettingsError(false);
       settings.current?.querySelector("form")?.reset();
       settings.current?.showModal();
-    }}>Default meal settings</button></div>
+    }}>{t("Default meal settings")}</button></div>
     <dialog ref={settings} className="meal-default-dialog" aria-labelledby="meal-default-title">
-      <h2 id="meal-default-title">Default meal settings</h2>
-      <p>These amounts prefill unsaved meals for every member. You can adjust them before saving the day.</p>
+      <h2 id="meal-default-title">{t("Default meal settings")}</h2>
+      <p>{t("These amounts prefill unsaved meals for every member. You can adjust them before saving the day.")}</p>
       {settingsError && <p className="notice error" role="alert">Defaults could not be saved. Close this window to see the error.</p>}
       <Form label="Save defaults" action={f => ({ op: "mealDefaults", counts: values(f) })} save={async payload => {
         setSettingsError(false);
@@ -362,23 +379,24 @@ function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save 
         return saved;
       }}>
         <MealFields counts={mess.mealDefaults} />
-        <button type="button" className="secondary" onClick={() => settings.current?.close()}>Cancel</button>
+        <button type="button" className="secondary" onClick={() => settings.current?.close()}>{t("Cancel")}</button>
       </Form>
     </dialog>
     <div className="meal-fields"><Field label="Date"><input type="date" value={day} min={period.start} max={today} onChange={event => setDay(event.target.value)} /></Field>
-      <Field label="Members"><select value={who} onChange={event => setWho(event.target.value)}><option value="all">All members</option>{mess.people.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></Field></div>
+      <Field label="Members"><select value={who} onChange={event => setWho(event.target.value)}><option value="all">{t("All members")}</option>{mess.people.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></Field></div>
     <Form key={day + who + JSON.stringify(initialCounts)} save={save} label="Add meal" action={f => ({ op: "meal", date: day, counts: Object.fromEntries(selected.map(person => [person.id, values(f, person.id)])) })}>
       {selected.map(person => <div className="subrow" key={person.id}><h3>{person.name}</h3><MealFields prefix={person.id} counts={initialCounts[person.id]} /></div>)}
     </Form>
   </Panel></div>;
 }
 function Expenses({ mess, period, save }: { mess: Mess; period: Period; save: Save }) {
+  const t = useText();
   const [type, setType] = useState<"food" | "shared" | "individual">("food");
   return <div className="expense-entry"><Panel title="Record an expense">
-    <div className="tabs"><button aria-pressed={type === "food"} onClick={() => setType("food")}>Meal Cost</button>
-      <button aria-pressed={type !== "food"} onClick={() => setType("shared")}>Other Cost</button></div>
+    <div className="tabs"><button aria-pressed={type === "food"} onClick={() => setType("food")}>{t("Meal Cost")}</button>
+      <button aria-pressed={type !== "food"} onClick={() => setType("shared")}>{t("Other Cost")}</button></div>
     {type !== "food" && <Field label="Cost type"><select value={type} onChange={event => setType(event.target.value === "individual" ? "individual" : "shared")}>
-      <option value="shared">Shared</option><option value="individual">Individual</option></select></Field>}
+      <option value="shared">{t("Shared")}</option><option value="individual">{t("Individual")}</option></select></Field>}
     <Form key={type} save={save} label="Add cost" action={f => {
       const base = { op: type, date: str(f, "date"), note: str(f, "note") };
       if (type === "food") return { ...base, cost: number(f.get("amount")), shoppers: f.getAll("people"), credit: f.has("credit") };
@@ -490,6 +508,7 @@ function entryDetails(mess: Mess, row: Entry, pdf = false) {
   return details;
 }
 function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolean; archive: boolean; save: Save }) {
+  const t = useText();
   const active = activePeriod(mess);
   const [selection, setSelection] = useState("");
   const [kind, setKind] = useState<Entry["kind"]>("meal");
@@ -528,22 +547,22 @@ function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolea
       </li>)}</ul> : <p>No accounting months yet.</p>}
     </Panel>}
     {!archive && !period && <Panel title="Active month details"><p>Start an accounting month to view its ledger.</p></Panel>}
-    {period && <Panel title={period.name}>
-      <div className="actions"><button className="secondary" onClick={download}>Download PDF</button></div>
+    {period && <section className="panel"><h2>{period.name}</h2>
+      <div className="actions"><button className="secondary" onClick={download}>{t("Download PDF")}</button></div>
       {archive && manager && period.id === active?.id && <details><summary>Rename active period</summary><Form save={save} label="Rename" action={f => ({ op: "rename", name: str(f, "name") })}>
         <Field label="Period name"><input name="name" key={period.name} defaultValue={period.name} minLength={2} maxLength={90} required /></Field></Form></details>}
       {archive && <Balances mess={mess} period={period} />}
-      <div className="tabs ledger-tabs" role="group" aria-label="Ledger categories">{(Object.keys(kindLabels) as Entry["kind"][]).map(key => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setLimit(20); }}>{kindLabels[key]}</button>)}</div>
+      <div className="tabs ledger-tabs" role="group" aria-label={t("Ledger categories")}>{(Object.keys(kindLabels) as Entry["kind"][]).map(key => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setLimit(20); }}>{t(kindLabels[key])}</button>)}</div>
       {records.length ? (kind === "meal"
         ? <DailyMealTable mess={mess} records={records} limit={limit} editable={manager && period.id === active?.id} save={save} />
         : <ul className="deposit-cards">{records.slice(0, limit).map(row => <LedgerCostCard key={row.id} row={row} mess={mess} editable={manager && period.id === active?.id} save={save} />)}</ul>)
         : <p>No {kindLabels[kind].toLowerCase()} recorded.</p>}
-      {kind === "meal" && manager && period.id === active?.id && records.length > 0 && <details><summary>Remove a meal entry</summary>
+      {kind === "meal" && manager && period.id === active?.id && records.length > 0 && <details><summary>{t("Remove a meal entry")}</summary>
         <ul className="compact">{records.map(row => <li key={row.id}><span>{formatDate(row.date)} · {Object.keys(row.counts ?? {}).length} members </span>
-          <button className="text-button" onClick={() => { if (window.confirm("Remove this meal entry?")) void save({ op: "removeEntry", entry: row.id }); }}>Remove entry</button></li>)}</ul>
+          <button className="text-button" onClick={() => { if (window.confirm("Remove this meal entry?")) void save({ op: "removeEntry", entry: row.id }); }}>{t("Remove entry")}</button></li>)}</ul>
       </details>}
-      {(kind === "meal" ? new Set(records.map(row => row.date)).size : records.length) > limit && <button className="secondary" onClick={() => setLimit(limit + 20)}>Load more</button>}
-    </Panel>}
+      {(kind === "meal" ? new Set(records.map(row => row.date)).size : records.length) > limit && <button className="secondary" onClick={() => setLimit(limit + 20)}>{t("Load more")}</button>}
+    </section>}
   </div>;
 }
 function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess; editable: boolean; save: Save }) {
@@ -615,6 +634,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
   </li>;
 }
 function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; records: Entry[]; limit: number; editable: boolean; save: Save }) {
+  const t = useText();
   type MealCell = { entry: string; counts: Counts };
   const [editing, setEditing] = useState<(MealCell & { person: Person; day: string }) | null>(null);
   const [failed, setFailed] = useState(false);
@@ -632,10 +652,10 @@ function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; 
     byDate.set(row.date, meals);
   }
   function cells(counts: Counts) {
-    return <>{slots.map(slot => <div key={slot}>{labels[slot]} {quantity(counts[slot])}</div>)}<strong>Total {quantity(totalMeals(counts))}</strong></>;
+    return <>{slots.map(slot => <div key={slot}>{t(labels[slot])} {quantity(counts[slot])}</div>)}<strong>{t("Total")} {quantity(totalMeals(counts))}</strong></>;
   }
   return <><div className="table-wrap"><table className="daily-meals"><thead><tr>
-    <th scope="col">Date</th><th scope="col">Total meals</th>{mess.people.map(person => <th scope="col" key={person.id}>{person.name}</th>)}
+    <th scope="col">{t("Date")}</th><th scope="col">{t("Total meals")}</th>{mess.people.map(person => <th scope="col" key={person.id}>{person.name}</th>)}
   </tr></thead><tbody>{[...byDate].slice(0, limit).map(([day, rows]) => {
     const totals = { ...zero };
     for (const { counts } of Object.values(rows)) for (const slot of slots) totals[slot] += counts[slot];
@@ -653,7 +673,7 @@ function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; 
       })}</tr>;
   })}</tbody></table></div>
     {editing && <dialog ref={dialog} className="meal-default-dialog deposit-dialog" aria-labelledby="edit-meal-title" onClose={() => setEditing(null)}>
-      <h2 id="edit-meal-title">Edit meal</h2>
+      <h2 id="edit-meal-title">{t("Edit meal")}</h2>
       <p>{editing.person.name} · {formatDate(editing.day)}</p>
       {failed && <p className="notice error" role="alert">The meal could not be saved. Close this window to see the error.</p>}
       <Form label="Update" action={form => ({ op: "updateMeal", entry: editing.entry, member: editing.person.id, counts: values(form) })}
@@ -665,7 +685,7 @@ function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; 
           return saved;
         }}>
         <MealFields counts={editing.counts} />
-        <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="button" className="secondary" onClick={() => dialog.current?.close()}>{t("Cancel")}</button>
       </Form>
     </dialog>}
   </>;
@@ -694,24 +714,28 @@ function ChangeManager({ mess, user, manager, save }: { mess: Mess; user: Person
   </Panel>;
 }
 function Members({ mess, period, user, manager, owner, save }: { mess: Mess; period?: Period; user: Person; manager: boolean; owner: boolean; save: Save }) {
+  const t = useText();
   const [adding, setAdding] = useState(false);
   return <div className="stack">
-    {manager && <div className="tabs"><button aria-pressed={!adding} onClick={() => setAdding(false)}>All Members List</button>
-      <button aria-pressed={adding} onClick={() => setAdding(true)}>Add New Member</button></div>}
+    {manager && <div className="tabs"><button aria-pressed={!adding} onClick={() => setAdding(false)}>{t("All Members List")}</button>
+      <button aria-pressed={adding} onClick={() => setAdding(true)}>{t("Add New Member")}</button></div>}
     {manager && adding ? <Panel title="Invite a member">
       <Form save={save} label="Generate invitation" action={f => ({ op: "member", name: str(f, "name"), email: str(f, "email"), phone: str(f, "phone") })}>
         <Field label="Name"><input name="name" required minLength={2} maxLength={90} /></Field>
         <Field label="Email"><input name="email" type="email" required /></Field>
         <Field label="Phone (optional)"><input name="phone" type="tel" maxLength={32} /></Field>
       </Form></Panel>
-      : <div className="member-grid">{mess.people.map(person => <Panel title={person.name} key={person.id}>
-      <p className="member-role">{mess.manager === person.id ? "Manager" : "Member"}</p><p>{person.email}</p>{person.phone && <p>{person.phone}</p>}
-      {mess.manager !== person.id && <><h3>Permissions</h3>{manager ? <Form key={person.permissions.join(",")} save={save} label="Save permissions" action={f => ({ op: "permissions", member: person.id, permissions: f.getAll("permission") })}>
+      : <div className="member-grid">{mess.people.map(person => <section className="panel" key={person.id}>
+      <header className="member-directory-header identity"><MemberAvatar person={person} />
+        <div><h2>{person.name}</h2><p className="member-role">{t(mess.manager === person.id ? "Manager" : "Member")}</p></div>
+      </header>
+      <p>{person.email}</p>{person.phone && <p>{person.phone}</p>}
+      {mess.manager !== person.id && <><h3>{t("Permissions")}</h3>{manager ? <Form key={person.permissions.join(",")} save={save} label="Save permissions" action={f => ({ op: "permissions", member: person.id, permissions: f.getAll("permission") })}>
         {(["deposit", "meal", "expense"] as const).map(permission => <Check name="permission" key={permission} value={permission} checked={person.permissions.includes(permission)}>Record {permission}s</Check>)}
-      </Form> : <p>{person.permissions.join(", ") || "Standard member access"}</p>}</>}
-      {owner && person.id !== user.id && <button className="secondary" onClick={() => void save({ op: "memberReset", member: person.id })}>Generate password reset code</button>}
-      <h3>Bazar dates</h3><BazarDates mess={mess} period={period} person={person} editable={manager || user.id === person.id} save={save} />
-    </Panel>)}</div>}
+      </Form> : <p>{person.permissions.join(", ") || t("Standard member access")}</p>}</>}
+      {owner && person.id !== user.id && <button className="secondary" onClick={() => void save({ op: "memberReset", member: person.id })}>{t("Generate password reset code")}</button>}
+      <h3>{t("Bazar dates")}</h3><BazarDates mess={mess} period={period} person={person} editable={manager || user.id === person.id} save={save} />
+    </section>)}</div>}
   </div>;
 }
 function SettingsPage({ mess, manager, save }: { mess: Mess; manager: boolean; save: Save }) {
@@ -742,8 +766,56 @@ function DeleteMess({ mess, manager, save }: { mess: Mess; manager: boolean; sav
     </Form></> : <p>Only the manager can delete the mess.</p>}
   </Panel>;
 }
+async function prepareProfilePhoto(file: File) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) return null;
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 144;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) return null;
+    const size = Math.min(bitmap.width, bitmap.height);
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.65, 0.45]) {
+      const photo = canvas.toDataURL("image/jpeg", quality);
+      const encoded = photo.split(",")[1];
+      if (encoded && atob(encoded).length <= profilePhotoBytes) return photo;
+    }
+    return null;
+  } finally {
+    bitmap.close();
+  }
+}
 function Profile({ user, save }: { user: Person; save: Save }) {
+  const t = useText();
   const [status, setStatus] = useState("");
+  const [photoError, setPhotoError] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [languageBusy, setLanguageBusy] = useState(false);
+  async function changeLanguage(language: Language) {
+    if (languageBusy || language === (user.language ?? "en")) return;
+    setLanguageBusy(true);
+    try { await save({ op: "profileLanguage", language }); }
+    finally { setLanguageBusy(false); }
+  }
+  async function changePhoto(form?: HTMLFormElement) {
+    if (photoBusy) return;
+    setPhotoBusy(true);
+    setPhotoError("");
+    try {
+      let photo: string | null = null;
+      if (form) {
+        const file = new FormData(form).get("photo");
+        if (file instanceof File) photo = await prepareProfilePhoto(file);
+        if (!photo) { setPhotoError("This image could not be processed."); return; }
+      }
+      if (await save({ op: "profilePhoto", photo })) form?.reset();
+    } catch {
+      setPhotoError("This image could not be processed.");
+    } finally { setPhotoBusy(false); }
+  }
   async function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = event.currentTarget;
@@ -754,14 +826,33 @@ function Profile({ user, save }: { user: Person; save: Save }) {
       if (!result.error) element.reset();
     } catch { setStatus("Unable to reach the account service."); }
   }
-  return <div className="columns"><Panel title="Account information"><p>{user.email}</p><Form save={save} label="Save profile" action={f => ({ op: "profile", name: str(f, "name"), phone: str(f, "phone") })}>
+  return <div className="stack">
+    <Panel title="Profile photo">
+      <div className="profile-photo"><MemberAvatar person={user} /><strong>{user.name}</strong></div>
+      <form onSubmit={event => { event.preventDefault(); void changePhoto(event.currentTarget); }}>
+        <Field label="Choose a photo"><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required aria-describedby="photo-guidance" /></Field>
+        <p id="photo-guidance">{t("JPEG, PNG or WebP, up to 10 MB.")} {t("Visible to members of your mess.")}</p>
+        {photoError && <p role="alert" className="error notice">{t(photoError)}</p>}
+        <div className="actions">
+          <button className="primary" disabled={photoBusy}>{t(photoBusy ? "Saving…" : "Upload photo")}</button>
+          {user.photo && <button type="button" className="secondary" disabled={photoBusy} onClick={() => void changePhoto()}>{t("Remove photo")}</button>}
+        </div>
+      </form>
+    </Panel>
+    <Panel title="Language">
+      <div className="tabs" role="group" aria-label={t("Language")}>
+        <button type="button" lang="en" disabled={languageBusy} aria-pressed={(user.language ?? "en") === "en"} onClick={() => void changeLanguage("en")}>English</button>
+        <button type="button" lang="bn" disabled={languageBusy} aria-pressed={user.language === "bn"} onClick={() => void changeLanguage("bn")}>বাংলা</button>
+      </div>
+    </Panel>
+    <div className="columns"><Panel title="Account information"><p>{t("Email")} · {user.email}</p><Form save={save} label="Save profile" action={f => ({ op: "profile", name: str(f, "name"), phone: str(f, "phone") })}>
     <Field label="Name"><input name="name" defaultValue={user.name} required minLength={2} maxLength={90} /></Field>
     <Field label="Phone"><input name="phone" defaultValue={user.phone} type="tel" maxLength={32} /></Field>
   </Form></Panel><Panel title="Change password"><form onSubmit={changePassword}>
     <Field label="Current password"><input name="current" type="password" autoComplete="current-password" required /></Field>
     <Field label="New password"><input name="next" type="password" autoComplete="new-password" minLength={10} required /></Field>
-    <button className="primary">Update password</button>{status && <p role="status">{status}</p>}
-  </form></Panel></div>;
+    <button className="primary">{t("Update password")}</button>{status && <p role="status">{t(status)}</p>}
+  </form></Panel></div></div>;
 }
 function Activity({ mess, user }: { mess: Mess; user: Person }) {
   const [limit, setLimit] = useState(12);

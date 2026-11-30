@@ -1,8 +1,11 @@
 export const slots = ["breakfast", "lunch", "dinner"] as const;
 export type Counts = Record<typeof slots[number], number>;
 export type Permission = "deposit" | "meal" | "expense";
+export type Language = "en" | "bn";
+export const profilePhotoBytes = 16 * 1024;
 export type Person = {
   id: string; name: string; email: string; phone?: string; permissions: Permission[];
+  language?: Language; photo?: string;
   invite?: string; joinedAfter?: string; autoSince?: string; defaults?: Counts; auto?: boolean;
 };
 export type Entry = {

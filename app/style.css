@@ -41,7 +41,12 @@ nav button[aria-current] { color: #174632; background: #dbe8d8; }
 .top p { font-size: .875rem; font-weight: 640; margin-bottom: 6px; }
 .identity { display: flex; gap: 10px; align-items: center; line-height: 1.25; font-weight: 650; }
 .identity small { display: block; color: var(--muted); font-weight: 400; margin-top: 3px; }
-.avatar { display: grid; flex: 0 0 40px; height: 40px; place-items: center; border-radius: 50%; background: #e2ebd2; color: #28503d; }
+.avatar { display: grid; flex: 0 0 40px; min-width: 0; height: 40px; place-items: center; border-radius: 50%; background: #e2ebd2; color: #28503d; }
+.avatar img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.member-directory-header { margin-bottom: 14px; }
+.member-directory-header h2 { margin-bottom: 4px; }
+.profile-photo { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+.profile-photo .avatar { flex-basis: 72px; height: 72px; font-size: 1.5rem; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 18px; align-content: start; }
 .columns, .stats, .member-grid { display: grid; gap: 18px; align-items: start; }
 .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
