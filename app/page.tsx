@@ -68,10 +68,13 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const accountForm = register ? "activate-account" : "sign-in";
+  const emailField = register ? "activation-email" : "email";
+  const passwordField = register ? "new-password" : "current-password";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const credentials = { email: str(form, "email").trim().toLowerCase(), password: str(form, "password") };
+    const credentials = { email: str(form, emailField).trim().toLowerCase(), password: str(form, passwordField) };
     setBusy(true);
     setError("");
     try {
@@ -101,15 +104,15 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
     <div className="login-form"><Panel title={resetting ? "Reset password" : register ? "Activate your account" : "Sign in"}>
       {error && <p role="alert" className="notice error">{error}</p>}
       {resetDone && !resetting && <p role="status" className="notice">Password reset. Sign in with your new password.</p>}
-      {resetting ? <form onSubmit={resetPassword}>
+      {resetting ? <form key="reset-password" id="reset-password" name="reset-password" onSubmit={resetPassword}>
         <Field label="Owner reset code"><input name="code" required autoComplete="off" /></Field>
         <Field label="New password"><input name="password" type="password" required minLength={10} maxLength={128} autoComplete="new-password" /></Field>
         <Field label="Confirm password"><input name="confirm" type="password" required minLength={10} maxLength={128} autoComplete="new-password" /></Field>
         <button className="primary" disabled={busy}>Reset password</button>
-      </form> : <form onSubmit={submit}>
+      </form> : <form key={accountForm} id={accountForm} name={accountForm} onSubmit={submit}>
         {register && <Field label="Name"><input name="name" required minLength={2} maxLength={90} autoComplete="name" /></Field>}
-        <Field label="Email"><input name="email" required type="email" autoComplete="email" /></Field>
-        <Field label="Password"><input name="password" required type="password" minLength={register ? 10 : undefined} autoComplete={register ? "new-password" : "current-password"} /></Field>
+        <Field label="Email"><input id={emailField} name={emailField} required type="email" autoComplete="username" /></Field>
+        <Field label="Password"><input id={passwordField} name={passwordField} required type="password" minLength={register ? 10 : undefined} autoComplete={passwordField} /></Field>
         {register && <Field label="Invitation code"><input name="code" required autoComplete="off" /></Field>}
         <button className="primary" disabled={busy}>{register ? "Create account" : "Sign in"}</button>
       </form>}
