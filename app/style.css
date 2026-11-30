@@ -251,5 +251,9 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .deposit-card time { color: var(--muted); }
 .deposit-card-body { overflow-wrap: anywhere; }
 .deposit-action { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
-.deposit-dialog form { grid-template-columns: minmax(0, 1fr); }
-.deposit-dialog .actions { margin: 0; }
+.entry-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.entry-dialog-heading h2 { margin: 0; }
+.entry-dialog-heading button { flex-shrink: 0; }
+.deposit-dialog form { grid-template-columns: minmax(0, 1fr) auto; }
+.deposit-dialog form > :not(button) { grid-column: 1 / -1; }
+.deposit-dialog form > .secondary { justify-self: start; }

@@ -537,12 +537,18 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
         setFailed(false);
         dialog.current?.querySelector("form")?.reset();
         dialog.current?.showModal();
+        dialog.current?.querySelector("input")?.focus();
       }}><Pencil size={18} aria-hidden /></button>
       <dialog ref={dialog} className="meal-default-dialog deposit-dialog" aria-labelledby={`deposit-${row.id}`}>
-        <h2 id={`deposit-${row.id}`}>Update {category} info</h2>
+        <div className="entry-dialog-heading">
+          <h2 id={`deposit-${row.id}`}>Update {category} info</h2>
+          <button type="button" className="danger" disabled={busy} onClick={() => {
+            if (window.confirm("Permanently remove this " + category + "?")) void change({ op: "removeEntry", entry: row.id });
+          }}>Remove entry</button>
+        </div>
         <p>{[...(row.shoppers ?? amounts.map(([id]) => id)).map(id => nameOf(mess, id)), formatDate(row.date)].join(" · ")}</p>
         {failed && <p className="notice error" role="alert">The change could not be saved. Close this window to see the error.</p>}
-        <Form label={"Update " + category} save={change} action={f => {
+        <Form label="Update" save={change} action={f => {
           const note = str(f, "note");
           const editedAmounts = Object.fromEntries(amounts.map(([id]) => [id, number(f.get(id))]));
           if (row.kind === "deposit") return { op: "updateDeposit", entry: row.id, amounts: editedAmounts, note };
@@ -556,12 +562,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
             <input name={id} type="number" inputMode="decimal" step="0.01" min={row.kind === "deposit" ? "-1000000" : "0.01"} max="1000000" defaultValue={quantity(amount)} required />
           </Field>)}
           <Field label="Note"><textarea name="note" rows={3} maxLength={500} defaultValue={row.note} /></Field>
-          <div className="actions">
-            <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
-            <button type="button" className="danger" disabled={busy} onClick={() => {
-              if (window.confirm("Permanently remove this " + category + "?")) void change({ op: "removeEntry", entry: row.id });
-            }}>Remove entry</button>
-          </div>
+          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
         </Form>
       </dialog>
     </>}
