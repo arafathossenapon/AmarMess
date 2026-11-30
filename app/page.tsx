@@ -221,7 +221,13 @@ export default function Home() {
       </div>
     </dialog>
     <main className="workspace" ref={workspace}>
-      <header className="top"><div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : "Set up AmarMess"}</h1></div>{user && <div className="identity"><MemberAvatar person={user} /><div>{user.name}<small>{t(manager ? "Manager" : "Member")}</small></div></div>}</header>
+      <header className="top">
+        <div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : "Set up AmarMess"}</h1></div>
+        {user && <button type="button" className="identity profile-shortcut" aria-label={`${t("Profile")} · ${user.name}`} onClick={() => go("Profile")}>
+          <MemberAvatar person={user} />
+          <span>{user.name}<small>{t(manager ? "Manager" : "Member")}</small></span>
+        </button>}
+      </header>
       {error && <div role="alert" className="notice error">{error}</div>}
       {feedback && <div role="status" className="notice">{t(feedback)}</div>}
       {!mess ? <Panel title="Create your mess"><Form save={save} label="Create mess" action={form => ({ op: "setup", name: str(form, "name") })}>
