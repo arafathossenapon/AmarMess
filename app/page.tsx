@@ -490,6 +490,7 @@ function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolea
       <div className="tabs ledger-tabs" role="group" aria-label="Ledger categories">{(Object.keys(kindLabels) as Entry["kind"][]).map(key => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setLimit(20); }}>{kindLabels[key]}</button>)}</div>
       {records.length ? (kind === "meal"
         ? <DailyMealTable mess={mess} records={records} limit={limit} />
+        : kind === "deposit" ? <ul className="deposit-cards">{records.slice(0, limit).map(row => <DepositCard key={row.id} row={row} mess={mess} editable={manager && period.id === active?.id} save={save} />)}</ul>
         : <ul className="compact report-list">{records.slice(0, limit).map(row => <li key={row.id}>
           <strong>{formatDate(row.date)}</strong>{entryDetails(mess, row).map((detail, i) => <div key={i}>{detail}</div>)}
           {manager && period.id === active?.id && <button className="text-button" onClick={() => { if (window.confirm("Remove this ledger entry?")) void save({ op: "removeEntry", entry: row.id }); }}>Remove entry</button>}
@@ -502,6 +503,61 @@ function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolea
       {(kind === "meal" ? new Set(records.map(row => row.date)).size : records.length) > limit && <button className="secondary" onClick={() => setLimit(limit + 20)}>Load more</button>}
     </Panel>}
   </div>;
+}
+function DepositCard({ row, mess, editable, save }: { row: Entry; mess: Mess; editable: boolean; save: Save }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const amounts = Object.entries(row.amounts ?? {});
+  const [, month, day] = row.date.split("-");
+  const monthLabel = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" }).format(new Date(row.date));
+
+  async function change(payload: Payload) {
+    if (busy) return false;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const saved = await save(payload);
+      if (saved) dialog.current?.close();
+      else setFailed(true);
+      return saved;
+    } finally { setBusy(false); }
+  }
+
+  return <li className="deposit-card">
+    <div className="deposit-date" aria-hidden><strong>{Number(day)}</strong><span>{monthLabel || month}</span></div>
+    <div className="deposit-card-body">
+      {amounts.map(([id, amount]) => <div key={id}><strong>{nameOf(mess, id)}</strong><p>{money(amount)}</p></div>)}
+      <time dateTime={row.date}>{formatDate(row.date)}</time>
+      {row.note && <p>{row.note}</p>}
+    </div>
+    {editable && <>
+      <button type="button" className="text-button deposit-action" onClick={() => {
+        setFailed(false);
+        dialog.current?.querySelector("form")?.reset();
+        dialog.current?.showModal();
+      }}>Remove entry</button>
+      <dialog ref={dialog} className="meal-default-dialog deposit-dialog" aria-labelledby={`deposit-${row.id}`}>
+        <h2 id={`deposit-${row.id}`}>Update deposit info</h2>
+        <p>{amounts.map(([id]) => nameOf(mess, id)).join(", ")} · {formatDate(row.date)}</p>
+        {failed && <p className="notice error" role="alert">The change could not be saved. Close this window to see the error.</p>}
+        <Form label="Update deposit" save={change} action={f => ({
+          op: "updateDeposit", entry: row.id, amounts: Object.fromEntries(amounts.map(([id]) => [id, number(f.get(id))])), note: str(f, "note"),
+        })}>
+          {amounts.map(([id, amount]) => <Field key={id} label={amounts.length === 1 ? "Amount (BDT)" : `${nameOf(mess, id)} amount (BDT)`}>
+            <input name={id} type="number" inputMode="decimal" step="0.01" min="-1000000" max="1000000" defaultValue={quantity(amount)} required />
+          </Field>)}
+          <Field label="Note"><textarea name="note" rows={3} maxLength={500} defaultValue={row.note} /></Field>
+          <div className="actions">
+            <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => {
+              if (window.confirm("Permanently remove this deposit?")) void change({ op: "removeEntry", entry: row.id });
+            }}>Remove entry</button>
+          </div>
+        </Form>
+      </dialog>
+    </>}
+  </li>;
 }
 function DailyMealTable({ mess, records, limit }: { mess: Mess; records: Entry[]; limit: number }) {
   const byDate = new Map<string, Record<string, Counts>>();

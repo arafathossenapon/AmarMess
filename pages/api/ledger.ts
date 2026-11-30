@@ -39,6 +39,7 @@ const actions = z.discriminatedUnion("op", [
   z.object({ op: z.literal("food"), date, cost: cash, shoppers: z.array(id).min(1), credit: z.boolean(), note: text }),
   z.object({ op: z.literal("shared"), date, cost: cash, members: z.array(id).min(1), note: text }),
   z.object({ op: z.literal("individual"), date, amounts: z.record(id, cash), note: text }),
+  z.object({ op: z.literal("updateDeposit"), entry: id, amounts: z.record(id, z.number().int().min(-100000000).max(100000000)), note: text }),
   z.object({ op: z.literal("removeEntry"), entry: id }),
 ]);
 class InputError extends Error {
@@ -200,6 +201,16 @@ api.all("/api/ledger", async (req, res) => {
       Object.keys(a.amounts).forEach(member);
       entry({ kind: "individual", date: a.date, note: a.note, amounts: a.amounts });
       break;
+    case "updateDeposit": {
+      manage();
+      const deposit = current().entries.find(row => row.id === a.entry && row.kind === "deposit");
+      check(deposit?.amounts, "Deposit not found.");
+      const members = Object.keys(deposit.amounts);
+      check(Object.keys(a.amounts).length === members.length && members.every(id => a.amounts[id] !== undefined && a.amounts[id] !== 0), "Enter a nonzero amount for each member on this deposit.");
+      deposit.amounts = a.amounts;
+      deposit.note = a.note;
+      break;
+    }
     case "removeEntry":
       manage();
       check(current().entries.some(row => row.id === a.entry), "Entry not found.");
