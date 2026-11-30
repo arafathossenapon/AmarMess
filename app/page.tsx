@@ -484,9 +484,9 @@ function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolea
     {!archive && !period && <Panel title="Active month details"><p>Start an accounting month to view its ledger.</p></Panel>}
     {period && <Panel title={period.name}>
       <div className="actions"><button className="secondary" onClick={download}>Download PDF</button></div>
-      {manager && period.id === active?.id && <details><summary>Rename active period</summary><Form save={save} label="Rename" action={f => ({ op: "rename", name: str(f, "name") })}>
+      {archive && manager && period.id === active?.id && <details><summary>Rename active period</summary><Form save={save} label="Rename" action={f => ({ op: "rename", name: str(f, "name") })}>
         <Field label="Period name"><input name="name" key={period.name} defaultValue={period.name} minLength={2} maxLength={90} required /></Field></Form></details>}
-      <Balances mess={mess} period={period} />
+      {archive && <Balances mess={mess} period={period} />}
       <div className="tabs">{(Object.keys(kindLabels) as Entry["kind"][]).map(key => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setLimit(20); }}>{kindLabels[key]}</button>)}</div>
       {records.length ? (kind === "meal"
         ? <DailyMealTable mess={mess} records={records} limit={limit} />
