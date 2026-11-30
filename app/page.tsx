@@ -49,13 +49,17 @@ function MemberSelect({ people, name = "member" }: { people: Person[]; name?: st
 function Check({ name, children, value, checked }: { name: string; children: ReactNode; value?: string; checked?: boolean }) {
   return <label className="check"><input name={name} type="checkbox" value={value} defaultChecked={checked} />{children}</label>;
 }
-function Form({ children, label, action, save, danger }: { children: ReactNode; label: string; action: (data: FormData) => Payload; save: Save; danger?: boolean }) {
+function Form({ children, label, action, save, danger, resetOnSuccess }: { children: ReactNode; label: string; action: (data: FormData) => Payload; save: Save; danger?: boolean; resetOnSuccess?: boolean }) {
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
-    try { await save(action(new FormData(event.currentTarget))); } finally { setBusy(false); }
+    const form = event.currentTarget;
+    try {
+      const saved = await save(action(new FormData(form)));
+      if (saved && resetOnSuccess) form.reset();
+    } finally { setBusy(false); }
   }
   return <form onSubmit={submit}>{children}<button className={danger ? "danger" : "primary"} disabled={busy}>{busy ? "Saving…" : label}</button></form>;
 }
@@ -122,6 +126,8 @@ export default function Home() {
   const [state, setState] = useState<{ mess: Mess | null; member?: string; owner?: boolean; user?: { email: string } } | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [entryConfirmation, setEntryConfirmation] = useState<"meal" | "deposit" | null>(null);
+  const workspace = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
   async function load() {
     try {
@@ -145,7 +151,8 @@ export default function Home() {
         return true;
       }
       setState(previous => ({ ...previous, ...data }));
-      setFeedback(data.invitation ? "Invitation code (share privately): " + data.invitation : "Changes saved.");
+      if (payload.op === "meal" || payload.op === "deposit") setEntryConfirmation(payload.op);
+      else setFeedback(data.invitation ? "Invitation code (share privately): " + data.invitation : "Changes saved.");
       return true;
     } catch (error) { setError(error instanceof Error ? error.message : "Could not save your changes."); return false; }
   };
@@ -161,6 +168,7 @@ export default function Home() {
     function syncPage() {
       const match = [...nav, ...accountNav].find(([name]) => pageHash(name) === window.location.hash);
       setPage(match?.[0] ?? "Home");
+      setEntryConfirmation(null);
     }
     syncPage();
     window.addEventListener("hashchange", syncPage);
@@ -169,7 +177,7 @@ export default function Home() {
   const go = (next: Page) => {
     if (window.location.hash !== pageHash(next)) window.location.hash = pageHash(next);
     drawer.current?.close();
-    setPage(next); setFeedback(""); setError("");
+    setPage(next); setFeedback(""); setError(""); setEntryConfirmation(null);
   };
   async function logout() {
     const result = await auth.signOut();
@@ -201,7 +209,7 @@ export default function Home() {
         <div className="sidebar-links">{navigation}</div>
       </div>
     </dialog>
-    <main className="workspace">
+    <main className="workspace" ref={workspace}>
       <header className="top"><div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? page : "Set up AmarMess"}</h1></div>{user && <div className="identity"><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><div>{user.name}<small>{manager ? "Manager" : "Member"}</small></div></div>}</header>
       {error && <div role="alert" className="notice error">{error}</div>}
       {feedback && <div role="status" className="notice">{feedback}</div>}
@@ -218,12 +226,15 @@ export default function Home() {
         {page === "Profile" && <Profile user={user} save={save} />}
         {page === "Notifications" && <Activity mess={mess} user={user} />}
         {page === "Add Deposit" && <div className="deposit-entry"><Panel title="Record a deposit">{period && can("deposit")
-          ? <Form save={save} label="Add deposit" action={f => ({ op: "deposit", date: str(f, "date"), member: str(f, "member"), amount: number(f.get("amount")), note: str(f, "note") })}>
+          ? <Form save={save} label="Add deposit" resetOnSuccess action={f => ({ op: "deposit", date: str(f, "date"), member: str(f, "member"), amount: number(f.get("amount")), note: str(f, "note") })}>
             <DateField min={period.start} max={dhakaNow().date} /><MemberSelect people={mess.people} /><MoneyField signed /><Notes />
           </Form> : <p>{period ? "A manager or member with deposit permission can record deposits." : "Start an accounting period to record deposits."}</p>}</Panel></div>}
         {page === "Add Meal" && (period && can("meal") ? <Meals mess={mess} period={period} save={save} /> : <Panel title="Meals"><p>{period ? "Meal entry is available to the manager and members with meal permission." : "Start an accounting period to record meals."}</p></Panel>)}
         {page === "Add Cost" && (period && can("expense") ? <Expenses mess={mess} period={period} save={save} /> : <Panel title="Expenses"><p>{period ? "A manager or member with expense permission can record costs." : "Start an accounting period to record expenses."}</p></Panel>)}
       </>}
+      {entryConfirmation && page === (entryConfirmation === "meal" ? "Add Meal" : "Add Deposit") &&
+        <EntryConfirmation kind={entryConfirmation} onClose={() => setEntryConfirmation(null)}
+          onHome={() => go("Home")} onAddMore={() => workspace.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus()} />}
     </main>
     {mess && user && <nav className="mobile-shortcuts" aria-label="Quick navigation">
       {shortcuts.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
@@ -287,6 +298,24 @@ function Balances({ mess, period }: { mess: Mess; period: Period }) {
     <tbody>{mess.people.map(person => { const row = members[person.id]; return <tr key={person.id}><th scope="row">{person.name}</th><td>{quantity(row.meals)}</td>
       {[row.opening, row.deposits, row.food, row.individual, row.shared, row.expense].map((item, index) => <td key={index}>{money(item)}</td>)}
       <td className={row.balance < 0 ? "negative" : "positive"}>{money(row.balance)}</td></tr>; })}</tbody></table></div>;
+}
+function EntryConfirmation({ kind, onClose, onHome, onAddMore }: {
+  kind: "meal" | "deposit"; onClose: () => void; onHome: () => void; onAddMore: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return <dialog ref={dialog} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" onClose={onClose}>
+    <h2 id="entry-confirmation-title">{kind === "meal" ? "Meal added successfully" : "Deposit added successfully"}</h2>
+    <div className="actions">
+      <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Close</button>
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onHome(); }}>Go to Home</button>
+      <button type="button" className="primary" onClick={() => { dialog.current?.close(); onAddMore(); }}>
+        {kind === "meal" ? "Add more meals" : "Add another deposit"}
+      </button>
+    </div>
+  </dialog>;
 }
 function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save }) {
   const today = dhakaNow().date;

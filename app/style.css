@@ -210,6 +210,7 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 
 .meal-default-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 28px), 480px); max-height: calc(100dvh - 28px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
 .meal-default-dialog::backdrop { background: rgb(25 35 29 / 55%); }
+.entry-confirmation .actions { margin: 16px 0 0; gap: 8px; }
 .meal-default-dialog > p { margin-bottom: 14px; }
 .meal-default-dialog .meal-fields { grid-template-columns: minmax(0, 1fr); }
 .meal-default-dialog form { grid-template-columns: 1fr auto; }
