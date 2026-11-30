@@ -276,13 +276,27 @@ function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Perio
         <Panel title="My bazar dates"><BazarDates mess={mess} period={period} person={user} editable save={save} /></Panel>
       </div>
     </div>
-    <section><h2>All members · {mess.people.length}</h2><div className="member-grid">{mess.people.map(person => {
+    <section><h2>All members · {mess.people.length}</h2><div className="member-grid member-balance-grid">{mess.people.map(person => {
       const row = members[person.id];
-      return <Panel title={person.name} key={person.id}>
-        <p className={row.balance < 0 ? "negative" : "positive"}>{row.balance < 0 ? "Owes" : row.balance > 0 ? "Receives" : "Settled"} · {money(Math.abs(row.balance))}</p>
-        <dl>{Object.entries({ Meals: quantity(row.meals), Deposits: money(row.deposits), "Opening balance": money(row.opening), "Meal cost": money(row.food), "Individual cost": money(row.individual), "Shared cost": money(row.shared), "Total cost": money(row.expense) })
-          .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      </Panel>;
+      const balanceClass = row.balance < 0 ? "negative" : row.balance > 0 ? "positive" : "";
+      return <article className="panel member-balance-card" key={person.id}>
+        <header className="member-balance-header">
+          <div className="identity">
+            <span className="avatar" aria-hidden>{person.name.slice(0, 1).toUpperCase()}</span>
+            <div><h3>{person.name}</h3><p className={balanceClass}>{row.balance < 0 ? "Owes" : row.balance > 0 ? "Receives" : "Settled"}</p></div>
+          </div>
+          <div className="member-balance"><span>Balance</span><strong className={balanceClass}>{money(row.balance)}</strong></div>
+        </header>
+        <dl className="member-balance-details">
+          <div><dt>Meals</dt><dd>{quantity(row.meals)}</dd></div>
+          <div><dt>Deposits</dt><dd>{money(row.deposits)}</dd></div>
+          <div><dt>Opening balance</dt><dd>{money(row.opening)}</dd></div>
+          <div><dt>Meal cost</dt><dd>{money(row.food)}</dd></div>
+          <div><dt>Individual cost</dt><dd>{money(row.individual)}</dd></div>
+          <div><dt>Shared cost</dt><dd>{money(row.shared)}</dd></div>
+          <div className="member-balance-total"><dt>Total cost</dt><dd>{money(row.expense)}</dd></div>
+        </dl>
+      </article>;
     })}</div></section>
   </div>;
 }
