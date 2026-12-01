@@ -381,12 +381,13 @@ function Overview({ mess, period, user, go }: { mess: Mess; period?: Period; use
 function MealAnalyzer({ periods }: { periods: Period[] }) {
   const t = useText();
   const [stacked, setStacked] = useState(false);
+  const [range, setRange] = useState<7 | 30>(7);
   const today = new Date(dhakaNow().date).getTime();
-  const week = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today - (6 - index) * 86400000).toISOString().slice(0, 10);
+  const days = Array.from({ length: range }, (_, index) => {
+    const date = new Date(today - (range - 1 - index) * 86400000).toISOString().slice(0, 10);
     return { date, counts: { ...zero }, recorded: false };
   });
-  const byDate = new Map(week.map(day => [day.date, day]));
+  const byDate = new Map(days.map(day => [day.date, day]));
   for (const period of periods) {
     for (const entry of period.entries) {
       const day = byDate.get(entry.date);
@@ -397,14 +398,18 @@ function MealAnalyzer({ periods }: { periods: Period[] }) {
       }
     }
   }
-  const recorded = week.filter(day => day.recorded).map(day => totalMeals(day.counts));
+  const recorded = days.filter(day => day.recorded).map(day => totalMeals(day.counts));
   const highest = Math.max(0, ...recorded);
   const maximum = Math.max(1, highest);
   const average = recorded.length ? recorded.reduce((sum, value) => sum + value, 0) / recorded.length : 0;
   const label = (date: string) => date.slice(8) + "/" + date.slice(5, 7);
   return <section className="panel meal-analyzer" aria-labelledby="meal-analyzer-title">
     <header>
-      <div><h2 id="meal-analyzer-title">{t("Meal Analyzer")}</h2><p>{t("Last 7 days")} · {label(week[0].date)}–{label(week[6].date)}</p></div>
+      <div><h2 id="meal-analyzer-title">{t("Meal Analyzer")}</h2><p>{t(range === 7 ? "Last 7 days" : "Last 30 days")} · {label(days[0].date)}–{label(days[range - 1].date)}</p></div>
+      <div className="tabs" role="group" aria-label={t("Meal report range")}>
+        <button aria-pressed={range === 7} onClick={() => setRange(7)}>{t("7 days")}</button>
+        <button aria-pressed={range === 30} onClick={() => setRange(30)}>{t("30 days")}</button>
+      </div>
       <div className="tabs" role="group" aria-label={t("Meal chart view")}>
         <button aria-pressed={!stacked} onClick={() => setStacked(false)}>{t("Total")}</button>
         <button aria-pressed={stacked} onClick={() => setStacked(true)}>{t("By meal")}</button>
@@ -418,8 +423,8 @@ function MealAnalyzer({ periods }: { periods: Period[] }) {
           <span title={t("Average across days with records")}>{t("Average")} <strong>{quantity(average)}</strong></span>
         </>}
       </p>
-      <ul className="meal-analyzer-chart">
-        {week.map(day => {
+      <ul className="meal-analyzer-chart" data-range={range} tabIndex={range === 30 ? 0 : undefined} aria-label={t(range === 7 ? "Last 7 days" : "Last 30 days")}>
+        {days.map(day => {
           const total = totalMeals(day.counts);
           const breakdown = slots.map(slot => t(labels[slot]) + " " + quantity(day.counts[slot])).join(" · ");
           const summary = day.recorded ? t("Total") + " " + quantity(total) + " · " + breakdown : t("No entry");
@@ -433,7 +438,7 @@ function MealAnalyzer({ periods }: { periods: Period[] }) {
           </li>;
         })}
       </ul>
-    </> : <p className="meal-analyzer-empty">{t("No meals recorded in the last 7 days.")}</p>}
+    </> : <p className="meal-analyzer-empty">{t(range === 7 ? "No meals recorded in the last 7 days." : "No meals recorded in the last 30 days.")}</p>}
   </section>;
 }
 function BazarDates({ mess, period, person, editable, save }: { mess: Mess; period?: Period; person: Person; editable: boolean; save: Save }) {
