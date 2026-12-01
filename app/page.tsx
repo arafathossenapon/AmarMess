@@ -134,8 +134,12 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
           {!register && <button className="text-button" onClick={() => { setResetting(true); setError(""); setResetDone(false); }}>Use an owner reset code</button>}</div>}
     </Panel></div></div>;
 }
-function Brand() {
-  return <div className="brand"><span><Soup size={23} /></span> AmarMess</div>;
+function Brand({ onHome }: { onHome?: () => void }) {
+  return <a className="brand" href={onHome ? "#home" : "/"} onClick={event => {
+    if (!onHome || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onHome();
+  }}><span><Soup size={23} aria-hidden /></span> AmarMess</a>;
 }
 export default function Home() {
   const [page, setPage] = useState<Page>("Home");
@@ -242,7 +246,7 @@ export default function Home() {
         drawer.current?.showModal();
         setMenuOpen(true);
       }}><Menu size={23} aria-hidden /></button>}
-      <Brand />
+      <Brand onHome={() => go("Home")} />
     </div>{mess && <div className="sidebar-links">{navigation}</div>}</aside>
     <dialog ref={drawer} id="workspace-drawer" className="workspace-drawer" aria-labelledby="drawer-title"
       onClose={() => setMenuOpen(false)} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
