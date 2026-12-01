@@ -123,6 +123,8 @@ const bangla: Record<string, string> = {
   "Meal added successfully": "মিল যোগ হয়েছে",
   "Deposit added successfully": "জমা যোগ হয়েছে",
   "Add more meals": "আরও মিল যোগ করুন",
+  "View deposits": "জমার হিসাব দেখুন",
+  "View your deposit in Active Month Details.": "চলতি মাসের বিস্তারিত হিসাবে আপনার জমা দেখুন।",
   "Add another deposit": "আরেকটি জমা যোগ করুন",
   "Go to Home": "হোমে যান",
   "Close": "বন্ধ করুন",

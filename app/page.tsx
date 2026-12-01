@@ -139,6 +139,7 @@ export default function Home() {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [ledgerKind, setLedgerKind] = useState<Entry["kind"]>("meal");
   const [entryConfirmation, setEntryConfirmation] = useState<"meal" | "deposit" | null>(null);
   const workspace = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
@@ -197,16 +198,19 @@ export default function Home() {
   }, []);
   useEffect(() => {
     function syncPage() {
-      const match = [...nav, ...accountNav].find(([name]) => pageHash(name) === window.location.hash);
+      const match = [...nav, ...accountNav].find(([name]) => pageHash(name) === window.location.hash.split("?")[0]);
       setPage(match?.[0] ?? "Home");
+      setLedgerKind(window.location.hash.endsWith("?category=deposit") ? "deposit" : "meal");
       setEntryConfirmation(null);
     }
     syncPage();
     window.addEventListener("hashchange", syncPage);
     return () => window.removeEventListener("hashchange", syncPage);
   }, []);
-  const go = (next: Page) => {
-    if (window.location.hash !== pageHash(next)) window.location.hash = pageHash(next);
+  const go = (next: Page, category?: "deposit") => {
+    const hash = pageHash(next) + (category ? "?category=" + category : "");
+    if (window.location.hash !== hash) window.location.hash = hash;
+    setLedgerKind(category ?? "meal");
     drawer.current?.close();
     setPage(next); setFeedback(""); setError(""); setEntryConfirmation(null);
   };
@@ -258,7 +262,7 @@ export default function Home() {
       {!mess && <button className="secondary" onClick={logout}>Sign out</button>}
       {mess && user && <>
         {page === "Home" && <Overview mess={mess} period={period} user={user} go={go} />}
-        {(page === "Active Month Details" || page === "All Month Details") && <Periods key={page} mess={mess} manager={manager} archive={page === "All Month Details"} save={save} />}
+        {(page === "Active Month Details" || page === "All Month Details") && <Periods key={page + ledgerKind} initialKind={ledgerKind} mess={mess} manager={manager} archive={page === "All Month Details"} save={save} />}
         {page === "Start New Month" && <StartMonth period={period} manager={manager} save={save} onStarted={() => go("Active Month Details")} />}
         {page === "Change Manager" && <ChangeManager mess={mess} user={user} manager={manager} save={save} />}
         {page === "Delete Mess" && <DeleteMess mess={mess} manager={manager} save={save} />}
@@ -275,7 +279,7 @@ export default function Home() {
       </>}
       {entryConfirmation && page === (entryConfirmation === "meal" ? "Add Meal" : "Add Deposit") &&
         <EntryConfirmation kind={entryConfirmation} onClose={() => setEntryConfirmation(null)}
-          onHome={() => go("Home")} onAddMore={() => workspace.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus()} />}
+          onHome={() => go("Home")} onDeposits={() => go("Active Month Details", "deposit")} onAddMore={() => workspace.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus()} />}
     </main>
     {mess && user && <nav className="mobile-shortcuts" aria-label={t("Quick navigation")}>
       {shortcuts.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
@@ -455,21 +459,31 @@ function Balances({ mess, period }: { mess: Mess; period: Period }) {
       {[row.opening, row.deposits, row.food, row.individual, row.shared, row.expense].map((item, index) => <td key={index}>{money(item)}</td>)}
       <td className={row.balance < 0 ? "negative" : "positive"}>{money(row.balance)}</td></tr>; })}</tbody></table></div>;
 }
-function EntryConfirmation({ kind, onClose, onHome, onAddMore }: {
-  kind: "meal" | "deposit"; onClose: () => void; onHome: () => void; onAddMore: () => void;
+function EntryConfirmation({ kind, onClose, onHome, onDeposits, onAddMore }: {
+  kind: "meal" | "deposit"; onClose: () => void; onHome: () => void; onDeposits: () => void; onAddMore: () => void;
 }) {
   const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  if (kind === "deposit") return <dialog ref={dialog} className="meal-default-dialog entry-confirmation deposit-confirmation" aria-labelledby="entry-confirmation-title" aria-describedby="deposit-confirmation-note" onClose={onClose}>
+    <div className="deposit-confirmation-mark"><Wallet size={36} aria-hidden /></div>
+    <h2 id="entry-confirmation-title">{t("Deposit added successfully")}</h2>
+    <p id="deposit-confirmation-note">{t("View your deposit in Active Month Details.")}</p>
+    <div className="actions">
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onDeposits(); }}>{t("View deposits")}</button>
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onAddMore(); }}>{t("Add another deposit")}</button>
+      <button type="button" className="primary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
+    </div>
+  </dialog>;
   return <dialog ref={dialog} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" onClose={onClose}>
-    <h2 id="entry-confirmation-title">{t(kind === "meal" ? "Meal added successfully" : "Deposit added successfully")}</h2>
+    <h2 id="entry-confirmation-title">{t("Meal added successfully")}</h2>
     <div className="actions">
       <button type="button" className="secondary" onClick={() => dialog.current?.close()}>{t("Close")}</button>
       <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
       <button type="button" className="primary" onClick={() => { dialog.current?.close(); onAddMore(); }}>
-        {t(kind === "meal" ? "Add more meals" : "Add another deposit")}
+        {t("Add more meals")}
       </button>
     </div>
   </dialog>;
@@ -631,11 +645,11 @@ function entryDetails(mess: Mess, row: Entry, pdf = false) {
   for (const [id, counts] of Object.entries(row.counts ?? {})) details.push(nameOf(mess, id) + " · " + slots.map(slot => labels[slot] + " " + quantity(counts[slot])).join(", ") + " · Total " + quantity(totalMeals(counts)));
   return details;
 }
-function Periods({ mess, manager, archive, save }: { mess: Mess; manager: boolean; archive: boolean; save: Save }) {
+function Periods({ mess, manager, archive, save, initialKind }: { initialKind: Entry["kind"]; mess: Mess; manager: boolean; archive: boolean; save: Save }) {
   const t = useText();
   const active = activePeriod(mess);
   const [selection, setSelection] = useState("");
-  const [kind, setKind] = useState<Entry["kind"]>("meal");
+  const [kind, setKind] = useState<Entry["kind"]>(initialKind);
   const [limit, setLimit] = useState(20);
   const period = archive ? mess.periods.find(item => item.id === selection) : active;
   const records = period?.entries.filter(row => row.kind === kind).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)) ?? [];
