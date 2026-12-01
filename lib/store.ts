@@ -53,12 +53,13 @@ export async function issueMemberReset(email: string, joinedAfter?: string) {
   if (!account?.accounts.some(item => item.providerId === "credential") ||
       (joinedAfter && account.user.createdAt.toISOString() < joinedAfter)) return null;
   const code = randomBytes(24).toString("base64url");
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
   await internalAdapter.createVerificationValue({
     identifier: "reset-password:" + code,
     value: account.user.id,
-    expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    expiresAt,
   });
-  return code;
+  return { resetCode: code, expiresAt: expiresAt.getTime() };
 }
 const schema = new mongoose.Schema({
   _id: String,

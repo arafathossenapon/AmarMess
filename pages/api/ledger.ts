@@ -191,9 +191,9 @@ api.all("/api/ledger", async (req, res) => {
       const target = member(a.member);
       check(target.id !== user.id, "Use Profile to change your own password.");
       check(!target.accountId, "Owner reset codes are available only for original workspace accounts.");
-      const resetCode = await issueMemberReset(target.email, target.joinedAfter);
-      check(resetCode, "This member has no activated password account.");
-      return res.json({ resetCode });
+      const reset = await issueMemberReset(target.email, target.joinedAfter);
+      check(reset, "This member has no activated password account.");
+      return res.json(reset);
     }
     case "manager": manage(); mess.manager = member(a.member).id; break;
     case "profile": user.name = a.name; user.phone = a.phone; break;

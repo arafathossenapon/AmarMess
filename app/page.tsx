@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createAuthClient } from "better-auth/react";
-import { ArrowUpRight, Bell, CalendarDays, CircleDollarSign, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Bell, CalendarDays, CircleDollarSign, KeyRound, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
 import { activePeriod, dhakaNow, kindLabels, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
 import { LanguageContext, translate, useText } from "./language";
 
@@ -17,6 +17,7 @@ type Page = typeof nav[number][0] | typeof accountNav[number][0];
 const pageHash = (page: Page) => "#" + page.toLowerCase().replaceAll(" ", "-");
 type Payload = Record<string, unknown>;
 type Save = (payload: Payload) => Promise<boolean>;
+type ResetCode = { resetCode: string; expiresAt: number };
 type WorkspaceState = { mess: Mess | null; member?: string; owner?: boolean; workspaceId: string | null; workspaces: { id: string; name: string }[] };
 const number = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
 const values = (form: FormData, prefix = "") => Object.fromEntries(slots.map(slot => [slot, number(form.get(prefix + slot))])) as Counts;
@@ -160,18 +161,21 @@ export default function Home() {
     if (workspaceId) sessionStorage.setItem("amarmess-workspace", workspaceId);
     else if (workspaceId === null) sessionStorage.removeItem("amarmess-workspace");
   }, [workspaceId]);
+  async function postLedger(payload: Payload) {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (workspaceId) headers["x-mess-id"] = workspaceId;
+    const response = await fetch("/api/ledger", { method: "POST", headers, body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+  async function generateReset(member: string): Promise<ResetCode> {
+    return postLedger({ op: "memberReset", member });
+  }
   const save: Save = async payload => {
     setError(""); setFeedback("");
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (workspaceId) headers["x-mess-id"] = workspaceId;
-      const response = await fetch("/api/ledger", { method: "POST", headers, body: JSON.stringify(payload) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
-      if (data.resetCode) {
-        setFeedback("Owner reset code (valid for 15 minutes): " + data.resetCode);
-        return true;
-      }
+      const data = await postLedger(payload);
       setState(previous => {
         if (!previous || previous.workspaceId !== workspaceId) return previous;
         const workspaces = data.workspaces ?? previous.workspaces.map(item =>
@@ -258,7 +262,7 @@ export default function Home() {
         {page === "Start New Month" && <StartMonth period={period} manager={manager} save={save} onStarted={() => go("Active Month Details")} />}
         {page === "Change Manager" && <ChangeManager mess={mess} user={user} manager={manager} save={save} />}
         {page === "Delete Mess" && <DeleteMess mess={mess} manager={manager} save={save} />}
-        {page === "Mess Members" && <Members mess={mess} period={period} user={user} manager={manager} owner={!!state.owner} save={save} />}
+        {page === "Mess Members" && <Members key={workspaceId} mess={mess} period={period} user={user} manager={manager} owner={!!state.owner} save={save} generateReset={generateReset} />}
         {page === "Mess Settings" && <SettingsPage mess={mess} manager={manager} save={save} />}
         {page === "Profile" && <Profile user={user} save={save} />}
         {page === "Notifications" && <Activity mess={mess} user={user} />}
@@ -770,10 +774,56 @@ function ChangeManager({ mess, user, manager, save }: { mess: Mess; user: Person
     </Form> : <p>Invite a member before transferring access.</p>}
   </Panel>;
 }
-function Members({ mess, period, user, manager, owner, save }: { mess: Mess; period?: Period; user: Person; manager: boolean; owner: boolean; save: Save }) {
+function Members({ mess, period, user, manager, owner, save, generateReset }: {
+  mess: Mess; period?: Period; user: Person; manager: boolean; owner: boolean; save: Save; generateReset: (member: string) => Promise<ResetCode>;
+}) {
   const t = useText();
   const [adding, setAdding] = useState(false);
+  const [resetCodes, setResetCodes] = useState<Record<string, ResetCode>>({});
+  const [selectedMember, setSelectedMember] = useState<Person | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [now, setNow] = useState(Date.now);
+  const resetDialog = useRef<HTMLDialogElement>(null);
+  const hasActiveCode = Object.values(resetCodes).some(code => code.expiresAt > now);
+  useEffect(() => {
+    if (!hasActiveCode) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveCode]);
+  const selectedCode = selectedMember ? resetCodes[selectedMember.id] : undefined;
+  const secondsLeft = selectedCode ? Math.max(0, Math.ceil((selectedCode.expiresAt - now) / 1000)) : 0;
+
+  async function openReset(person: Person) {
+    if (generating) return;
+    const clickedAt = Date.now();
+    setNow(clickedAt);
+    setResetError("");
+    setSelectedMember(person);
+    resetDialog.current?.showModal();
+    if (resetCodes[person.id]?.expiresAt > clickedAt) return;
+    setGenerating(true);
+    try {
+      const code = await generateReset(person.id);
+      setNow(Date.now());
+      setResetCodes(previous => ({ ...previous, [person.id]: code }));
+    } catch (error) {
+      setResetError(error instanceof Error ? error.message : "Could not generate a reset code.");
+    } finally { setGenerating(false); }
+  }
   return <div className="stack">
+    <dialog ref={resetDialog} className="meal-default-dialog member-reset-dialog" aria-labelledby="member-reset-title" onClose={() => setSelectedMember(null)}>
+      <h2 id="member-reset-title">{t("Password reset code")}</h2>
+      {selectedMember && <p><strong>{selectedMember.name}</strong></p>}
+      {generating ? <p role="status">{t("Generating reset code…")}</p>
+        : resetError ? <p className="notice error" role="alert">{t(resetError)}</p>
+        : secondsLeft > 0 && selectedCode ? <>
+          <code>{selectedCode.resetCode}</code>
+          <p>{t("Time remaining")} <span role="timer">{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</span></p>
+          <p>{t("Share this one-time code privately with this member.")}</p>
+        </> : <p>{t("This code has expired. Close this dialog to generate a new one.")}</p>}
+      <div className="actions"><button type="button" className="secondary" onClick={() => resetDialog.current?.close()}>{t("Close")}</button></div>
+    </dialog>
     {manager && <div className="tabs"><button aria-pressed={!adding} onClick={() => setAdding(false)}>{t("All Members List")}</button>
       <button aria-pressed={adding} onClick={() => setAdding(true)}>{t("Add New Member")}</button></div>}
     {manager && adding ? <Panel title="Invite a member">
@@ -790,7 +840,12 @@ function Members({ mess, period, user, manager, owner, save }: { mess: Mess; per
       {mess.manager !== person.id && <><h3>{t("Permissions")}</h3>{manager ? <Form key={person.permissions.join(",")} save={save} label="Save permissions" action={f => ({ op: "permissions", member: person.id, permissions: f.getAll("permission") })}>
         {(["deposit", "meal", "expense"] as const).map(permission => <Check name="permission" key={permission} value={permission} checked={person.permissions.includes(permission)}>Record {permission}s</Check>)}
       </Form> : <p>{person.permissions.join(", ") || t("Standard member access")}</p>}</>}
-      {owner && person.id !== user.id && <button className="secondary" onClick={() => void save({ op: "memberReset", member: person.id })}>{t("Generate password reset code")}</button>}
+      {owner && person.id !== user.id && <div className="member-reset-actions">
+        <button type="button" className="secondary" aria-haspopup="dialog" disabled={generating} onClick={() => void openReset(person)}>
+          <KeyRound size={16} aria-hidden />
+          {t(resetCodes[person.id]?.expiresAt > now ? "View reset code" : "Generate password reset code")}
+        </button>
+      </div>}
       <h3>{t("Bazar dates")}</h3><BazarDates mess={mess} period={period} person={person} editable={manager || user.id === person.id} save={save} />
     </section>)}</div>}
   </div>;

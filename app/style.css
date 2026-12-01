@@ -92,6 +92,12 @@ legend { padding: 0 5px; font-weight: 630; }
 .compact li:last-child { border-bottom: 0; }
 .compact li .actions { margin: 8px 0 0; }
 .member-role { font-weight: 650; color: var(--green); }
+.member-reset-actions { margin-block: 12px; }
+.member-reset-actions button { display: inline-flex; align-items: center; gap: 8px; text-align: start; }
+.member-reset-actions svg { flex-shrink: 0; }
+.member-reset-dialog code { display: block; margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--soft); overflow-wrap: anywhere; user-select: all; }
+.member-reset-dialog [role="timer"] { font-variant-numeric: tabular-nums; }
+.member-reset-dialog .actions { margin-bottom: 0; }
 .table-wrap { min-width: 0; max-width: 100%; overflow: auto; margin-bottom: 10px; }
 table { width: 100%; border-collapse: collapse; font-size: .86rem; white-space: nowrap; }
 th, td { padding: 10px 9px; border-bottom: 1px solid var(--line); text-align: right; }
