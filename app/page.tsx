@@ -15,6 +15,9 @@ const nav = [
 const accountNav = [["Notifications", Bell], ["Profile", UserRound], ["My Messes", Users]] as const;
 type Page = typeof nav[number][0] | typeof accountNav[number][0];
 const pageHash = (page: Page) => "#" + page.toLowerCase().replaceAll(" ", "-");
+const entryPages = { meal: "Add Meal", deposit: "Add Deposit", food: "Add Cost", shared: "Add Cost", individual: "Add Cost" } as const;
+const isEntryKind = (value: unknown): value is Entry["kind"] =>
+  typeof value === "string" && Object.hasOwn(entryPages, value);
 type Payload = Record<string, unknown>;
 type Save = (payload: Payload) => Promise<boolean>;
 type ResetCode = { resetCode: string; expiresAt: number };
@@ -140,7 +143,8 @@ export default function Home() {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [ledgerKind, setLedgerKind] = useState<Entry["kind"]>("meal");
-  const [entryConfirmation, setEntryConfirmation] = useState<"meal" | "deposit" | null>(null);
+  const [costFormVersion, setCostFormVersion] = useState(0);
+  const [entryConfirmation, setEntryConfirmation] = useState<Entry["kind"] | null>(null);
   const workspace = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
   async function load(selected?: string) {
@@ -183,7 +187,7 @@ export default function Home() {
           item.id === data.workspaceId ? { ...item, name: data.mess.name } : item);
         return { ...previous, ...data, workspaces };
       });
-      if (payload.op === "meal" || payload.op === "deposit") setEntryConfirmation(payload.op);
+      if (isEntryKind(payload.op)) setEntryConfirmation(payload.op);
       else setFeedback(data.invitation ? "Invitation code (share privately): " + data.invitation : "Changes saved.");
       return true;
     } catch (error) { setError(error instanceof Error ? error.message : "Could not save your changes."); return false; }
@@ -200,14 +204,15 @@ export default function Home() {
     function syncPage() {
       const match = [...nav, ...accountNav].find(([name]) => pageHash(name) === window.location.hash.split("?")[0]);
       setPage(match?.[0] ?? "Home");
-      setLedgerKind(window.location.hash.endsWith("?category=deposit") ? "deposit" : "meal");
+      const category = new URLSearchParams(window.location.hash.split("?")[1]).get("category");
+      setLedgerKind(isEntryKind(category) ? category : "meal");
       setEntryConfirmation(null);
     }
     syncPage();
     window.addEventListener("hashchange", syncPage);
     return () => window.removeEventListener("hashchange", syncPage);
   }, []);
-  const go = (next: Page, category?: "deposit") => {
+  const go = (next: Page, category?: Entry["kind"]) => {
     const hash = pageHash(next) + (category ? "?category=" + category : "");
     if (window.location.hash !== hash) window.location.hash = hash;
     setLedgerKind(category ?? "meal");
@@ -275,11 +280,15 @@ export default function Home() {
             <DateField min={period.start} max={dhakaNow().date} /><MemberSelect people={mess.people} /><MoneyField signed /><Notes />
           </Form> : <p>{period ? "A manager or member with deposit permission can record deposits." : "Start an accounting period to record deposits."}</p>}</Panel></div>}
         {page === "Add Meal" && (period && can("meal") ? <Meals mess={mess} period={period} save={save} /> : <Panel title="Meals"><p>{period ? "Meal entry is available to the manager and members with meal permission." : "Start an accounting period to record meals."}</p></Panel>)}
-        {page === "Add Cost" && (period && can("expense") ? <Expenses mess={mess} period={period} save={save} /> : <Panel title="Expenses"><p>{period ? "A manager or member with expense permission can record costs." : "Start an accounting period to record expenses."}</p></Panel>)}
+        {page === "Add Cost" && (period && can("expense") ? <Expenses formVersion={costFormVersion} mess={mess} period={period} save={save} /> : <Panel title="Expenses"><p>{period ? "A manager or member with expense permission can record costs." : "Start an accounting period to record expenses."}</p></Panel>)}
       </>}
-      {entryConfirmation && page === (entryConfirmation === "meal" ? "Add Meal" : "Add Deposit") &&
+      {entryConfirmation && page === entryPages[entryConfirmation] &&
         <EntryConfirmation kind={entryConfirmation} onClose={() => setEntryConfirmation(null)}
-          onHome={() => go("Home")} onDeposits={() => go("Active Month Details", "deposit")} onAddMore={() => workspace.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus()} />}
+          onHome={() => go("Home")} onLedger={() => go("Active Month Details", entryConfirmation)}
+          onAddMore={() => {
+            if (page === "Add Cost") setCostFormVersion(version => version + 1);
+            else workspace.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus();
+          }} />}
     </main>
     {mess && user && <nav className="mobile-shortcuts" aria-label={t("Quick navigation")}>
       {shortcuts.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
@@ -459,32 +468,27 @@ function Balances({ mess, period }: { mess: Mess; period: Period }) {
       {[row.opening, row.deposits, row.food, row.individual, row.shared, row.expense].map((item, index) => <td key={index}>{money(item)}</td>)}
       <td className={row.balance < 0 ? "negative" : "positive"}>{money(row.balance)}</td></tr>; })}</tbody></table></div>;
 }
-function EntryConfirmation({ kind, onClose, onHome, onDeposits, onAddMore }: {
-  kind: "meal" | "deposit"; onClose: () => void; onHome: () => void; onDeposits: () => void; onAddMore: () => void;
+function EntryConfirmation({ kind, onClose, onHome, onLedger, onAddMore }: {
+  kind: Entry["kind"]; onClose: () => void; onHome: () => void; onLedger: () => void; onAddMore: () => void;
 }) {
   const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  if (kind === "deposit") return <dialog ref={dialog} className="meal-default-dialog entry-confirmation deposit-confirmation" aria-labelledby="entry-confirmation-title" aria-describedby="deposit-confirmation-note" onClose={onClose}>
-    <div className="deposit-confirmation-mark"><Wallet size={36} aria-hidden /></div>
-    <h2 id="entry-confirmation-title">{t("Deposit added successfully")}</h2>
-    <p id="deposit-confirmation-note">{t("View your deposit in Active Month Details.")}</p>
+  const { title, note, view, more, Icon } = kind === "meal"
+    ? { title: "Meal added successfully", note: "View your meals in Active Month Details.", view: "View meals", more: "Add more meals", Icon: Soup }
+    : kind === "deposit"
+      ? { title: "Deposit added successfully", note: "View your deposit in Active Month Details.", view: "View deposits", more: "Add another deposit", Icon: Wallet }
+      : { title: "Cost added successfully", note: "View your cost in Active Month Details.", view: "View costs", more: "Add another cost", Icon: ShoppingBasket };
+  return <dialog ref={dialog} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" aria-describedby="entry-confirmation-note" onClose={onClose}>
+    <div className="entry-confirmation-mark"><Icon size={36} aria-hidden /></div>
+    <h2 id="entry-confirmation-title">{t(title)}</h2>
+    <p id="entry-confirmation-note">{t(note)}</p>
     <div className="actions">
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onDeposits(); }}>{t("View deposits")}</button>
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onAddMore(); }}>{t("Add another deposit")}</button>
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onLedger(); }}>{t(view)}</button>
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onAddMore(); }}>{t(more)}</button>
       <button type="button" className="primary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
-    </div>
-  </dialog>;
-  return <dialog ref={dialog} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" onClose={onClose}>
-    <h2 id="entry-confirmation-title">{t("Meal added successfully")}</h2>
-    <div className="actions">
-      <button type="button" className="secondary" onClick={() => dialog.current?.close()}>{t("Close")}</button>
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
-      <button type="button" className="primary" onClick={() => { dialog.current?.close(); onAddMore(); }}>
-        {t("Add more meals")}
-      </button>
     </div>
   </dialog>;
 }
@@ -527,7 +531,7 @@ function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save 
     </Form>
   </Panel></div>;
 }
-function Expenses({ mess, period, save }: { mess: Mess; period: Period; save: Save }) {
+function Expenses({ mess, period, save, formVersion }: { formVersion: number; mess: Mess; period: Period; save: Save }) {
   const t = useText();
   const [type, setType] = useState<"food" | "shared" | "individual">("food");
   return <div className="expense-entry"><Panel title="Record an expense">
@@ -535,7 +539,7 @@ function Expenses({ mess, period, save }: { mess: Mess; period: Period; save: Sa
       <button aria-pressed={type !== "food"} onClick={() => setType("shared")}>{t("Other Cost")}</button></div>
     {type !== "food" && <Field label="Cost type"><select value={type} onChange={event => setType(event.target.value === "individual" ? "individual" : "shared")}>
       <option value="shared">{t("Shared")}</option><option value="individual">{t("Individual")}</option></select></Field>}
-    <Form key={type} save={save} label="Add cost" action={f => {
+    <Form key={type + formVersion} save={save} label="Add cost" action={f => {
       const base = { op: type, date: str(f, "date"), note: str(f, "note") };
       if (type === "food") return { ...base, cost: number(f.get("amount")), shoppers: f.getAll("people"), credit: f.has("credit") };
       if (type === "shared") return { ...base, cost: number(f.get("amount")), members: f.getAll("people") };

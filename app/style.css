@@ -312,7 +312,7 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .deposit-dialog form > :not(button) { grid-column: 1 / -1; }
 .deposit-dialog form > .secondary { justify-self: start; }
 
-.deposit-confirmation { width: min(calc(100% - 28px), 640px); }
-.deposit-confirmation-mark { display: grid; place-items: center; width: 76px; height: 76px; margin: 0 auto 20px; border-radius: 50%; color: var(--green); background: var(--soft); }
-.deposit-confirmation .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
-.deposit-confirmation .actions button { width: 100%; }
+.entry-confirmation { width: min(calc(100% - 28px), 640px); }
+.entry-confirmation-mark { display: grid; place-items: center; width: 76px; height: 76px; margin: 0 auto 20px; border-radius: 50%; color: var(--green); background: var(--soft); }
+.entry-confirmation .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
+.entry-confirmation .actions button { width: 100%; }
