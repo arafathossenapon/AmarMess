@@ -189,6 +189,22 @@ summary { cursor: pointer; margin-bottom: 8px; }
 .summary-body dt svg { flex-shrink: 0; color: var(--green); }
 .summary-link { display: flex; width: 100%; align-items: center; justify-content: center; gap: 6px; margin-top: 10px; }
 .personal-summary h2 { margin-bottom: 10px; }
+.meal-analyzer { padding: 12px 16px; }
+.meal-analyzer header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; }
+.meal-analyzer h2 { margin: 0; font-size: 1.1rem; }
+.meal-analyzer header p { font-size: .75rem; }
+.meal-analyzer .tabs { margin: 0; }
+.meal-analyzer .tabs button { padding: 4px 8px; font-size: .75rem; }
+.meal-analyzer .meal-analyzer-metrics { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 4px; font-size: .74rem; }
+.meal-analyzer-metrics i { display: inline-block; width: 8px; height: 8px; margin-inline-end: 4px; border-radius: 2px; }
+.meal-analyzer-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 0; margin: 0; list-style: none; text-align: center; font-size: .71rem; font-variant-numeric: tabular-nums; }
+.meal-analyzer-chart time { color: var(--muted); }
+.meal-analyzer-bar { height: 46px; display: flex; flex-direction: column-reverse; width: min(70%, 36px); margin: 2px auto; border-bottom: 1px solid var(--line); background: #f1f3ef; }
+.meal-analyzer-bar span { background: var(--green); }
+.meal-analyzer [data-slot="breakfast"] { background: #b5c6a8; }
+.meal-analyzer [data-slot="lunch"] { background: #438467; }
+.meal-analyzer [data-slot="dinner"] { background: #345267; }
+.meal-analyzer .meal-analyzer-empty { margin: 8px 0 0; }
 .personal-summary .stat { background: #e5eee2; }
 .personal-summary .stat:nth-child(2) { background: #d9eee5; }
 .personal-summary .stat:nth-child(3) { background: #f1e8dd; }

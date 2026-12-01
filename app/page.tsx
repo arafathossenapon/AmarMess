@@ -257,7 +257,7 @@ export default function Home() {
         open={async id => { if (await load(id)) go("Home"); }} />}
       {!mess && <button className="secondary" onClick={logout}>Sign out</button>}
       {mess && user && <>
-        {page === "Home" && <Overview mess={mess} period={period} user={user} save={save} go={go} />}
+        {page === "Home" && <Overview mess={mess} period={period} user={user} go={go} />}
         {(page === "Active Month Details" || page === "All Month Details") && <Periods key={page} mess={mess} manager={manager} archive={page === "All Month Details"} save={save} />}
         {page === "Start New Month" && <StartMonth period={period} manager={manager} save={save} onStarted={() => go("Active Month Details")} />}
         {page === "Change Manager" && <ChangeManager mess={mess} user={user} manager={manager} save={save} />}
@@ -320,7 +320,7 @@ function MessPicker({ workspaces, selected, save, open }: {
     </div>
   </div>;
 }
-function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Period; user: Person; save: Save; go: (page: Page) => void }) {
+function Overview({ mess, period, user, go }: { mess: Mess; period?: Period; user: Person; go: (page: Page) => void }) {
   const t = useText();
   if (!period) return <Panel title="Your ledger is ready"><p>Start an accounting period to track meals and expenses.</p><button className="primary" onClick={() => go("All Month Details")}>View accounting periods</button></Panel>;
   const { members, totals } = summarize(period, mess.people);
@@ -351,7 +351,7 @@ function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Perio
         <section className="personal-summary"><h2>{t("My summary")}</h2>
           <div className="stats">{stats.map(({ name, value, Icon }) => <div className="stat" key={name}><Icon size={19} aria-hidden /><strong>{value}</strong><p>{t(name)}</p></div>)}</div>
         </section>
-        <Panel title="My bazar dates"><BazarDates mess={mess} period={period} person={user} editable save={save} /></Panel>
+        <MealAnalyzer periods={mess.periods} />
       </div>
     </div>
     <section><h2>{t("All members")} · {mess.people.length}</h2><div className="member-grid member-balance-grid">{mess.people.map(person => {
@@ -377,6 +377,64 @@ function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Perio
       </article>;
     })}</div></section>
   </div>;
+}
+function MealAnalyzer({ periods }: { periods: Period[] }) {
+  const t = useText();
+  const [stacked, setStacked] = useState(false);
+  const today = new Date(dhakaNow().date).getTime();
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today - (6 - index) * 86400000).toISOString().slice(0, 10);
+    return { date, counts: { ...zero }, recorded: false };
+  });
+  const byDate = new Map(week.map(day => [day.date, day]));
+  for (const period of periods) {
+    for (const entry of period.entries) {
+      const day = byDate.get(entry.date);
+      if (!day || entry.kind !== "meal" || !entry.counts) continue;
+      day.recorded = true;
+      for (const counts of Object.values(entry.counts)) {
+        for (const slot of slots) day.counts[slot] += counts[slot];
+      }
+    }
+  }
+  const recorded = week.filter(day => day.recorded).map(day => totalMeals(day.counts));
+  const highest = Math.max(0, ...recorded);
+  const maximum = Math.max(1, highest);
+  const average = recorded.length ? recorded.reduce((sum, value) => sum + value, 0) / recorded.length : 0;
+  const label = (date: string) => date.slice(8) + "/" + date.slice(5, 7);
+  return <section className="panel meal-analyzer" aria-labelledby="meal-analyzer-title">
+    <header>
+      <div><h2 id="meal-analyzer-title">{t("Meal Analyzer")}</h2><p>{t("Last 7 days")} · {label(week[0].date)}–{label(week[6].date)}</p></div>
+      <div className="tabs" role="group" aria-label={t("Meal chart view")}>
+        <button aria-pressed={!stacked} onClick={() => setStacked(false)}>{t("Total")}</button>
+        <button aria-pressed={stacked} onClick={() => setStacked(true)}>{t("By meal")}</button>
+      </div>
+    </header>
+    {recorded.length ? <>
+      <p className="meal-analyzer-metrics">
+        {stacked ? slots.map(slot => <span key={slot}><i data-slot={slot} aria-hidden />{t(labels[slot])}</span>) : <>
+          <span>{t("Highest")} <strong>{quantity(highest)}</strong></span>
+          <span>{t("Lowest")} <strong>{quantity(Math.min(...recorded))}</strong></span>
+          <span title={t("Average across days with records")}>{t("Average")} <strong>{quantity(average)}</strong></span>
+        </>}
+      </p>
+      <ul className="meal-analyzer-chart">
+        {week.map(day => {
+          const total = totalMeals(day.counts);
+          const breakdown = slots.map(slot => t(labels[slot]) + " " + quantity(day.counts[slot])).join(" · ");
+          const summary = day.recorded ? t("Total") + " " + quantity(total) + " · " + breakdown : t("No entry");
+          return <li key={day.date} title={summary} aria-label={formatDate(day.date) + " · " + summary}>
+            <strong>{day.recorded ? quantity(total) : "–"}</strong>
+            <div className="meal-analyzer-bar" aria-hidden>
+              {stacked ? slots.map(slot => <span key={slot} data-slot={slot} style={{ height: `${day.counts[slot] / maximum * 100}%` }} />)
+                : <span style={{ height: `${total / maximum * 100}%` }} />}
+            </div>
+            <time dateTime={day.date}>{label(day.date)}</time>
+          </li>;
+        })}
+      </ul>
+    </> : <p className="meal-analyzer-empty">{t("No meals recorded in the last 7 days.")}</p>}
+  </section>;
 }
 function BazarDates({ mess, period, person, editable, save }: { mess: Mess; period?: Period; person: Person; editable: boolean; save: Save }) {
   const t = useText();
