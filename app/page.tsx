@@ -663,27 +663,19 @@ function Periods({ mess, manager, archive, save, initialKind }: { initialKind: E
   const records = period?.entries.filter(row => row.kind === kind).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)) ?? [];
   async function download() {
     if (!period) return;
-    const { jsPDF } = await import("jspdf");
-    const pdf = new jsPDF();
-    let y = 18;
-    function write(text: string, size = 10) {
-      pdf.setFontSize(size);
-      for (const line of pdf.splitTextToSize(text, 174) as string[]) {
-        if (y > 277) { pdf.addPage(); y = 18; }
-        pdf.text(line, 18, y); y += size * 0.47;
-      }
-    }
-    write(mess.name + " / " + period.name, 16);
-    write(period.start + " to " + (period.end ?? "present"));
-    const { members, totals } = summarize(period, mess.people);
-    write("Meals " + quantity(totals.meals) + " | Meal costs BDT " + (totals.food / 100).toFixed(2) + " | Cash balance BDT " + (totals.balance / 100).toFixed(2));
-    for (const person of mess.people) write(person.name + " | Balance BDT " + (members[person.id].balance / 100).toFixed(2));
-    for (const row of [...period.entries].sort((a, b) => b.date.localeCompare(a.date))) {
-      y += 3;
-      write(row.date + " / " + kindLabels[row.kind], 12);
-      for (const detail of entryDetails(mess, row, true)) write(detail.replaceAll("·", "|"));
-    }
-    pdf.save("AmarMess-" + period.start + ".pdf");
+    const { monthReport } = await import("../lib/month-report");
+    const { default: pdfMake } = await import("pdfmake/build/pdfmake");
+    const font = new URL("/fonts/NotoSansBengali.ttf", window.location.origin).href;
+    pdfMake.addFonts({ Ledger: { normal: font } });
+    const blob = await pdfMake.createPdf(monthReport(mess, period)).getBlob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "AmarMess-" + period.start + ".pdf";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
   return <div className="stack">
     {archive && <Panel title="Month list">
