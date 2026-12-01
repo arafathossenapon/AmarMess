@@ -4,7 +4,7 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { MongoClient } from "mongodb";
 import mongoose from "mongoose";
 import type { Mess } from "./domain";
-import { hashCode, validCode } from "./invite";
+import { validCode } from "./invite";
 
 const globalDb = globalThis as typeof globalThis & {
   messAuth?: ReturnType<typeof makeAuth>;
@@ -12,6 +12,7 @@ const globalDb = globalThis as typeof globalThis & {
   messConnection?: ReturnType<typeof mongoose.connect>;
 };
 const database = () => process.env.MONGODB_DB || "amarmess";
+export const legacyMessId = "mess";
 function uri() {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required");
   return process.env.MONGODB_URI;
@@ -23,17 +24,15 @@ function makeAuth(client: MongoClient) {
     baseURL: process.env.BETTER_AUTH_URL,
     database: mongodbAdapter(client.db(database()), { client, transaction: false }),
     emailAndPassword: { enabled: true, minPasswordLength: 10, revokeSessionsOnPasswordReset: true },
+    user: { additionalFields: { workspaceRegistration: { type: "boolean", required: false, input: false } } },
 
     databaseHooks: {
       user: { create: { before: async (user, context) => {
-        const record = await readMess();
+        const record = await readMess(legacyMessId);
         const email = user.email.toLowerCase();
-        // Only the configured owner or an address explicitly added by the manager may register.
-        const setupCode = process.env.MESS_SETUP_CODE;
-        const hash = record ? record.data.people.find(person => person.email === email)?.invite
-          : email === process.env.MESS_SETUP_EMAIL?.trim().toLowerCase() && setupCode ? hashCode(setupCode) : undefined;
-        if (!validCode(context?.headers?.get("x-mess-invite"), hash)) return false;
-        return { data: { ...user, email } };
+        const legacyMember = record?.data.people.find(person => person.email === email);
+        if (legacyMember && !validCode(context?.headers?.get("x-mess-invite"), legacyMember.invite)) return false;
+        return { data: { ...user, email, workspaceRegistration: !legacyMember } };
       } } },
     },
   });
@@ -66,6 +65,8 @@ const schema = new mongoose.Schema({
   revision: { type: Number, required: true },
   data: { type: mongoose.Schema.Types.Mixed, required: true },
 }, { versionKey: false });
+schema.index({ "data.people.accountId": 1 });
+schema.index({ "data.people.invite": 1 });
 const Model = mongoose.models.MessLedger || mongoose.model("MessLedger", schema);
 async function connect() {
   if (!globalDb.messConnection) {
@@ -74,16 +75,27 @@ async function connect() {
   }
   await globalDb.messConnection;
 }
-export async function readMess() {
+type MessRecord = { _id: string; revision: number; data: Mess };
+export async function readMess(id: string) {
   await connect();
-  return Model.findById("mess").lean<{ _id: string; revision: number; data: Mess }>().exec();
+  return Model.findById(id).lean<MessRecord>().exec();
 }
-export async function createMess(data: Mess) {
+export async function listAccountMesses(accountId: string) {
   await connect();
-  await Model.create({ _id: "mess", revision: 0, data });
+  return Model.find({ "data.people.accountId": accountId }, { "data.name": 1 }).sort({ _id: 1 })
+    .lean<Array<{ _id: string; data: Pick<Mess, "name"> }>>().exec();
 }
-export async function writeMess(revision: number, data: Mess | null) {
-  const filter = { _id: "mess", revision };
+export async function readInvitingMess(email: string, invite: string) {
+  await connect();
+  return Model.findOne({ "data.people": { $elemMatch: { email, invite, accountId: { $exists: false } } } }).lean<MessRecord>().exec();
+}
+export async function createMess(id: string, data: Mess) {
+  await connect();
+  await Model.updateOne({ _id: id }, { $setOnInsert: { revision: 0, data } }, { upsert: true });
+  return readMess(id);
+}
+export async function writeMess(id: string, revision: number, data: Mess | null) {
+  const filter = { _id: id, revision };
   if (data === null) return (await Model.deleteOne(filter)).deletedCount === 1;
   return (await Model.updateOne(filter, { $set: { data }, $inc: { revision: 1 } })).modifiedCount === 1;
 }

@@ -5,7 +5,7 @@ export type Language = "en" | "bn";
 export const profilePhotoBytes = 16 * 1024;
 export type Person = {
   id: string; name: string; email: string; phone?: string; permissions: Permission[];
-  language?: Language; photo?: string;
+  language?: Language; photo?: string; accountId?: string;
   invite?: string; joinedAfter?: string; autoSince?: string; defaults?: Counts; auto?: boolean;
 };
 export type Entry = {

@@ -1,7 +1,7 @@
 import express from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { auth, createMess, issueMemberReset, readMess, writeMess } from "../../lib/store";
+import { auth, createMess, issueMemberReset, legacyMessId, listAccountMesses, readInvitingMess, readMess, writeMess } from "../../lib/store";
 import { importLedger, importSchema } from "../../lib/ledger-import";
 import { hashCode } from "../../lib/invite";
 import { activePeriod, dhakaNow, profilePhotoBytes, split, summarize, type Entry, type Mess, type Permission } from "../../lib/domain";
@@ -29,7 +29,8 @@ const profilePhoto = z.string().max(photoPrefix.length + 4 * Math.ceil(profilePh
     bytes.at(-2) === 255 && bytes.at(-1) === 217;
 });
 const actions = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("setup"), name: title }),
+  z.object({ op: z.literal("setup"), name: title, workspaceId: id }),
+  z.object({ op: z.literal("join"), code: z.string().trim().regex(/^[A-Za-z0-9_-]{24}$/) }),
   z.object({ op: z.literal("import"), ledger: importSchema }),
   z.object({ op: z.literal("settings"), name: title }),
   z.object({ op: z.literal("period"), name: title, start: date, carry: z.boolean() }),
@@ -65,40 +66,71 @@ function check(condition: unknown, message: string, status = 400): asserts condi
   if (!condition) throw new InputError(message, status);
 }
 function publicMess(mess: Mess) {
-  return { ...mess, people: mess.people.map(({ invite, ...person }) => person) };
+  return { ...mess, people: mess.people.map(({ invite, accountId, ...person }) => person) };
 }
 api.all("/api/ledger", async (req, res) => {
   const session = await (await auth()).api.getSession({ headers: new Headers(req.headers as Record<string, string>) });
   check(session, "Please sign in.", 401);
-  const email = session.user.email.toLowerCase();
-  const record = await readMess();
-  if (!record) {
-    check(email === process.env.MESS_SETUP_EMAIL?.trim().toLowerCase(), "Access denied.", 403);
-    if (req.method === "GET") return res.json({ mess: null, user: session.user });
-    check(req.method === "POST", "Method not allowed.", 405);
-    const payload = actions.parse(req.body);
-    check(payload.op === "setup", "Create the mess first.");
-    const member = randomUUID();
-    const mess: Mess = {
-      name: payload.name, manager: member, people: [{ id: member, name: session.user.name, email, permissions: [] }],
-      periods: [], requests: [], bazar: [], cutoff: "10:00",
-    };
-    await createMess(mess);
-    return res.json({ mess: publicMess(mess), member });
+  const account = session.user;
+  const email = account.email.toLowerCase();
+  const belongs = (person: Mess["people"][number], workspaceId: string) =>
+    person.accountId === account.id || (
+      workspaceId === legacyMessId && !person.accountId && !account.workspaceRegistration && person.email === email &&
+      (!person.joinedAfter || new Date(account.createdAt).toISOString() >= person.joinedAfter)
+    );
+  const isLegacyOwner = (workspaceId: string) => workspaceId === legacyMessId &&
+    !account.workspaceRegistration && email === process.env.MESS_SETUP_EMAIL?.trim().toLowerCase();
+  async function workspaces() {
+    const owned = (await listAccountMesses(account.id)).map(record => ({ id: record._id, name: record.data.name }));
+    if (!account.workspaceRegistration && !owned.some(item => item.id === legacyMessId)) {
+      const legacy = await readMess(legacyMessId);
+      if (legacy?.data.people.some(person => belongs(person, legacyMessId))) {
+        owned.unshift({ id: legacyMessId, name: legacy.data.name });
+      }
+    }
+    return owned;
+  }
+  function workspaceResponse(record: { _id: string; data: Mess }, member: string) {
+    return { mess: publicMess(record.data), member, workspaceId: record._id, owner: isLegacyOwner(record._id) };
   }
 
-  const mess = record.data;
-  const user = mess.people.find(person => person.email === email);
-  check(user, "This account is not a member of the mess.", 403);
-  // Accounts invited under a previous incarnation of the mess cannot claim newly issued invitations.
-  if (user.invite) {
-    const clientSession = session.user.createdAt;
-    check(!user.joinedAfter || new Date(clientSession).toISOString() >= user.joinedAfter, "This account predates the current invitation.", 403);
+  check(req.method === "GET" || req.method === "POST", "Method not allowed.", 405);
+  const a = req.method === "POST" ? actions.parse(req.body) : null;
+  if (a) check(req.get("origin") === new URL(process.env.BETTER_AUTH_URL!).origin, "Invalid request origin.", 403);
+  if (a?.op === "setup") {
+    const member = randomUUID();
+    const workspaceId = a.workspaceId;
+    const mess: Mess = {
+      name: a.name, manager: member, people: [{ id: member, name: account.name, email, accountId: account.id, permissions: [] }],
+      periods: [], requests: [], bazar: [], cutoff: "10:00",
+    };
+    const record = await createMess(workspaceId, mess);
+    const creator = record?.data.people.find(person => person.accountId === account.id);
+    check(record && creator && creator.id === record.data.manager, "This mess could not be created.", 409);
+    return res.json({ ...workspaceResponse(record, creator.id), workspaces: await workspaces() });
   }
-  const owner = email === process.env.MESS_SETUP_EMAIL?.trim().toLowerCase();
-  if (req.method === "GET") return res.json({ mess: publicMess(mess), member: user.id, owner, user: session.user });
-  check(req.method === "POST", "Method not allowed.", 405);
-  const a = actions.parse(req.body);
+  if (a?.op === "join") {
+    const invite = hashCode(a.code);
+    const record = await readInvitingMess(email, invite);
+    const person = record?.data.people.find(person => person.email === email && person.invite === invite && !person.accountId);
+    check(record && person, "This invitation is invalid, already used, or for a different email.");
+    person.accountId = account.id;
+    delete person.invite;
+    check(await writeMess(record._id, record.revision, record.data), "The ledger changed. Reload and try again.", 409);
+    return res.json({ ...workspaceResponse(record, person.id), workspaces: await workspaces() });
+  }
+  const requestedId = req.get("x-mess-id");
+  const available = a ? [] : await workspaces();
+  if (requestedId) check(requestedId === legacyMessId || id.safeParse(requestedId).success, "Invalid mess.");
+  const workspaceId = requestedId ?? (a ? undefined : available[0]?.id);
+  if (!workspaceId && !a) return res.json({ mess: null, workspaceId: null, workspaces: available });
+  check(workspaceId, "Choose a mess first.");
+  const record = await readMess(workspaceId);
+  const user = record?.data.people.find(person => belongs(person, workspaceId));
+  check(record && user, "This account is not a member of the mess.", 403);
+  const mess = record.data;
+  const owner = isLegacyOwner(workspaceId);
+  if (!a) return res.json({ ...workspaceResponse(record, user.id), workspaces: available });
   const manager = mess.manager === user.id;
   const allows = (permission: Permission) => manager || user.permissions.includes(permission);
   const manage = () => check(manager, "Only the manager can do this.", 403);
@@ -126,7 +158,6 @@ api.all("/api/ledger", async (req, res) => {
       check(!error, error ?? "");
       break;
     }
-    case "setup": throw new InputError("The mess already exists.", 409);
     case "settings": manage(); mess.name = a.name; break;
     case "rename": manage(); current().name = a.name; break;
     case "period": {
@@ -159,6 +190,7 @@ api.all("/api/ledger", async (req, res) => {
       check(req.get("origin") === new URL(process.env.BETTER_AUTH_URL!).origin, "Invalid request origin.", 403);
       const target = member(a.member);
       check(target.id !== user.id, "Use Profile to change your own password.");
+      check(!target.accountId, "Owner reset codes are available only for original workspace accounts.");
       const resetCode = await issueMemberReset(target.email, target.joinedAfter);
       check(resetCode, "This member has no activated password account.");
       return res.json({ resetCode });
@@ -173,8 +205,8 @@ api.all("/api/ledger", async (req, res) => {
     case "delete":
       manage();
       check(a.name === mess.name, "Enter the exact mess name.");
-      check(await writeMess(record.revision, null), "The ledger changed. Reload and try again.", 409);
-      return res.json({ mess: null });
+      check(await writeMess(workspaceId, record.revision, null), "The ledger changed. Reload and try again.", 409);
+      return res.json({ mess: null, workspaceId: null, member: null, owner: false, workspaces: await workspaces() });
     case "bazar":
       check(manager || a.member === user.id, "You can change your own bazar dates.", 403);
       member(a.member);
@@ -268,8 +300,8 @@ api.all("/api/ledger", async (req, res) => {
       current().entries = current().entries.filter(row => row.id !== a.entry);
       break;
   }
-  check(await writeMess(record.revision, mess), "The ledger changed. Reload and try again.", 409);
-  return res.json({ mess: publicMess(mess), member: user.id, invitation });
+  check(await writeMess(workspaceId, record.revision, mess), "The ledger changed. Reload and try again.", 409);
+  return res.json({ ...workspaceResponse(record, user.id), invitation });
 });
 api.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof InputError) return res.status(error.status).json({ error: error.message });

@@ -12,11 +12,12 @@ const nav = [
   ["Active Month Details", CalendarDays], ["All Month Details", CalendarDays], ["Start New Month", CalendarDays],
   ["Mess Members", Users], ["Change Manager", UserRound], ["Mess Settings", Settings], ["Delete Mess", Settings],
 ] as const;
-const accountNav = [["Notifications", Bell], ["Profile", UserRound]] as const;
+const accountNav = [["Notifications", Bell], ["Profile", UserRound], ["My Messes", Users]] as const;
 type Page = typeof nav[number][0] | typeof accountNav[number][0];
 const pageHash = (page: Page) => "#" + page.toLowerCase().replaceAll(" ", "-");
 type Payload = Record<string, unknown>;
 type Save = (payload: Payload) => Promise<boolean>;
+type WorkspaceState = { mess: Mess | null; member?: string; owner?: boolean; workspaceId: string | null; workspaces: { id: string; name: string }[] };
 const number = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
 const values = (form: FormData, prefix = "") => Object.fromEntries(slots.map(slot => [slot, number(form.get(prefix + slot))])) as Counts;
 const str = (form: FormData, key: string) => String(form.get(key) ?? "");
@@ -85,7 +86,7 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
     setError("");
     try {
       const result = register
-        ? await auth.signUp.email({ ...credentials, name: str(form, "name") }, { headers: { "x-mess-invite": str(form, "code") } })
+        ? await auth.signUp.email({ ...credentials, name: str(form, "name") }, { headers: { "x-mess-invite": str(form, "code").trim() } })
         : await auth.signIn.email(credentials);
       if (result.error) setError(result.error.message ?? "Unable to sign in.");
       else await onLogin();
@@ -107,7 +108,7 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
     finally { setBusy(false); }
   }
   return <div className="login"><div className="login-intro"><Brand /><h1>Manage meals.<br />Settle expenses.</h1><p>Track your mess's meals, deposits, and shared expenses in one place.</p><Soup size={130} strokeWidth={1} aria-hidden /></div>
-    <div className="login-form"><Panel title={resetting ? "Reset password" : register ? "Activate your account" : "Sign in"}>
+    <div className="login-form"><Panel title={resetting ? "Reset password" : register ? "Create an account" : "Sign in"}>
       {error && <p role="alert" className="notice error">{error}</p>}
       {resetDone && !resetting && <p role="status" className="notice">Password reset. Sign in with your new password.</p>}
       {resetting ? <form key="reset-password" id="reset-password" name="reset-password" onSubmit={resetPassword}>
@@ -119,11 +120,13 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
         {register && <Field label="Name"><input name="name" required minLength={2} maxLength={90} autoComplete="name" /></Field>}
         <Field label="Email"><input id={emailField} name={emailField} required type="email" autoComplete="username" /></Field>
         <Field label="Password"><input id={passwordField} name={passwordField} required type="password" minLength={register ? 10 : undefined} autoComplete={passwordField} /></Field>
-        {register && <Field label="Invitation code"><input name="code" required autoComplete="off" /></Field>}
+        {register && <details><summary>Invitation from the original AmarMess workspace</summary>
+          <Field label="Legacy invitation code (optional)"><input name="code" autoComplete="off" /></Field>
+        </details>}
         <button className="primary" disabled={busy}>{register ? "Create account" : "Sign in"}</button>
       </form>}
       {resetting ? <button className="text-button" onClick={() => { setResetting(false); setError(""); }}>Back to sign in</button>
-        : <div className="actions"><button className="text-button" onClick={() => { setRegister(!register); setError(""); }}>{register ? "Back to sign in" : "I have an invitation code"}</button>
+        : <div className="actions"><button className="text-button" onClick={() => { setRegister(!register); setError(""); }}>{register ? "Back to sign in" : "Create an account"}</button>
           {!register && <button className="text-button" onClick={() => { setResetting(true); setError(""); setResetDone(false); }}>Use an owner reset code</button>}</div>}
     </Panel></div></div>;
 }
@@ -132,34 +135,49 @@ function Brand() {
 }
 export default function Home() {
   const [page, setPage] = useState<Page>("Home");
-  const [state, setState] = useState<{ mess: Mess | null; member?: string; owner?: boolean; user?: { email: string } } | null>(null);
+  const [state, setState] = useState<WorkspaceState | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [entryConfirmation, setEntryConfirmation] = useState<"meal" | "deposit" | null>(null);
   const workspace = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
-  async function load() {
+  async function load(selected?: string) {
     try {
-      const response = await fetch("/api/ledger");
-      if (response.status === 401) { setState(null); return; }
+      const remembered = selected ?? sessionStorage.getItem("amarmess-workspace");
+      let response = await fetch("/api/ledger", { headers: remembered ? { "x-mess-id": remembered } : {} });
+      if (response.status === 403 && remembered && !selected) response = await fetch("/api/ledger");
+      if (response.status === 401) { setState(null); return false; }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setState(data);
-    } catch (error) { setError(error instanceof Error ? error.message : "Could not load the ledger."); }
+      return true;
+    } catch (error) { setError(error instanceof Error ? error.message : "Could not load the ledger."); return false; }
     finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
+  const workspaceId = state?.workspaceId;
+  useEffect(() => {
+    if (workspaceId) sessionStorage.setItem("amarmess-workspace", workspaceId);
+    else if (workspaceId === null) sessionStorage.removeItem("amarmess-workspace");
+  }, [workspaceId]);
   const save: Save = async payload => {
     setError(""); setFeedback("");
     try {
-      const response = await fetch("/api/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (workspaceId) headers["x-mess-id"] = workspaceId;
+      const response = await fetch("/api/ledger", { method: "POST", headers, body: JSON.stringify(payload) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       if (data.resetCode) {
         setFeedback("Owner reset code (valid for 15 minutes): " + data.resetCode);
         return true;
       }
-      setState(previous => ({ ...previous, ...data }));
+      setState(previous => {
+        if (!previous || previous.workspaceId !== workspaceId) return previous;
+        const workspaces = data.workspaces ?? previous.workspaces.map(item =>
+          item.id === data.workspaceId ? { ...item, name: data.mess.name } : item);
+        return { ...previous, ...data, workspaces };
+      });
       if (payload.op === "meal" || payload.op === "deposit") setEntryConfirmation(payload.op);
       else setFeedback(data.invitation ? "Invitation code (share privately): " + data.invitation : "Changes saved.");
       return true;
@@ -194,7 +212,7 @@ export default function Home() {
     setState(null); go("Home");
   }
   if (loading) return <main className="loading"><Brand /><p>Loading workspace…</p></main>;
-  if (!state) return <Login onLogin={load} error={error} setError={setError} />;
+  if (!state) return <Login onLogin={async () => { await load(); }} error={error} setError={setError} />;
   const mess = state.mess;
   const user = mess?.people.find(person => person.id === state.member);
   const language = user?.language ?? "en";
@@ -202,17 +220,17 @@ export default function Home() {
   const period = mess ? activePeriod(mess) : undefined;
   const manager = !!user && mess?.manager === user.id;
   const can = (permission: "deposit" | "meal" | "expense") => manager || !!user?.permissions.includes(permission);
-  const shortcuts = [nav[0], nav[2], nav[4], ...accountNav];
+  const shortcuts = [nav[0], nav[2], nav[4], accountNav[0], accountNav[1]];
   const navigation = <><nav aria-label={t("Workspace")}>{nav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
       <Icon size={19} />{t(item)}</button>)}</nav><nav className="account-nav" aria-label={t("Account")}>{accountNav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}><Icon size={19} />{t(item)}</button>)}</nav><button className="logout" onClick={logout}><LogOut size={18} /> {t("Sign out")}</button></>;
   return <LanguageContext.Provider value={language}><div className="shell" lang={language}>
     <aside><div className="sidebar-header">
-      <button type="button" className="mobile-menu secondary" aria-label={t("Open menu")} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="workspace-drawer" onClick={() => {
+      {mess && <button type="button" className="mobile-menu secondary" aria-label={t("Open menu")} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="workspace-drawer" onClick={() => {
         drawer.current?.showModal();
         setMenuOpen(true);
-      }}><Menu size={23} aria-hidden /></button>
+      }}><Menu size={23} aria-hidden /></button>}
       <Brand />
-    </div><div className="sidebar-links">{navigation}</div></aside>
+    </div>{mess && <div className="sidebar-links">{navigation}</div>}</aside>
     <dialog ref={drawer} id="workspace-drawer" className="workspace-drawer" aria-labelledby="drawer-title"
       onClose={() => setMenuOpen(false)} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="drawer-content">
@@ -222,7 +240,7 @@ export default function Home() {
     </dialog>
     <main className="workspace" ref={workspace}>
       <header className="top">
-        <div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : "Set up AmarMess"}</h1></div>
+        <div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : t("My Messes")}</h1></div>
         {user && <button type="button" className="identity profile-shortcut" aria-label={`${t("Profile")} · ${user.name}`} onClick={() => go("Profile")}>
           <MemberAvatar person={user} />
           <span>{user.name}<small>{t(manager ? "Manager" : "Member")}</small></span>
@@ -230,9 +248,11 @@ export default function Home() {
       </header>
       {error && <div role="alert" className="notice error">{error}</div>}
       {feedback && <div role="status" className="notice">{t(feedback)}</div>}
-      {!mess ? <Panel title="Create your mess"><Form save={save} label="Create mess" action={form => ({ op: "setup", name: str(form, "name") })}>
-        <Field label="Mess name"><input name="name" required minLength={2} maxLength={90} /></Field>
-      </Form></Panel> : user && <>
+      {(!mess || page === "My Messes") && <MessPicker workspaces={state.workspaces} selected={state.workspaceId}
+        save={async payload => { const saved = await save(payload); if (saved) go("Home"); return saved; }}
+        open={async id => { if (await load(id)) go("Home"); }} />}
+      {!mess && <button className="secondary" onClick={logout}>Sign out</button>}
+      {mess && user && <>
         {page === "Home" && <Overview mess={mess} period={period} user={user} save={save} go={go} />}
         {(page === "Active Month Details" || page === "All Month Details") && <Periods key={page} mess={mess} manager={manager} archive={page === "All Month Details"} save={save} />}
         {page === "Start New Month" && <StartMonth period={period} manager={manager} save={save} onStarted={() => go("Active Month Details")} />}
@@ -264,6 +284,37 @@ function MemberAvatar({ person }: { person: Person }) {
   return <span className="avatar" aria-hidden>
     {person.photo ? <img src={person.photo} alt="" /> : person.name.slice(0, 1).toUpperCase()}
   </span>;
+}
+function MessPicker({ workspaces, selected, save, open }: {
+  workspaces: WorkspaceState["workspaces"]; selected: string | null; save: Save; open: (id: string) => Promise<void>;
+}) {
+  const t = useText();
+  const [switching, setSwitching] = useState(false);
+  const [newMessId] = useState(() => crypto.randomUUID());
+  return <div className="stack">
+    {!!workspaces.length && <Panel title="Your messes">
+      <ul className="compact">{workspaces.map(item => <li key={item.id}>
+        <strong>{item.name}</strong>{" "}
+        {item.id === selected ? <span>{t("Current mess")}</span> : <button className="secondary" disabled={switching} onClick={async () => {
+          setSwitching(true);
+          try { await open(item.id); } finally { setSwitching(false); }
+        }}>{t("Open mess")}</button>}
+      </li>)}</ul>
+    </Panel>}
+    <div className="columns">
+      <Panel title="Create new mess">
+        <Form save={save} label="Create new mess" action={form => ({ op: "setup", name: str(form, "name"), workspaceId: newMessId })}>
+          <Field label="Mess name"><input name="name" required minLength={2} maxLength={90} /></Field>
+        </Form>
+      </Panel>
+      <Panel title="Join mess">
+        <Form save={save} label="Join mess" action={form => ({ op: "join", code: str(form, "code") })}>
+          <Field label="Invitation code"><input name="code" required autoComplete="off" aria-describedby="join-instructions" /></Field>
+          <p id="join-instructions">{t("Ask the mess manager for a code issued to your account email.")}</p>
+        </Form>
+      </Panel>
+    </div>
+  </div>;
 }
 function Overview({ mess, period, user, save, go }: { mess: Mess; period?: Period; user: Person; save: Save; go: (page: Page) => void }) {
   const t = useText();
