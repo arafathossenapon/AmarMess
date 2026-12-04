@@ -316,3 +316,11 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .entry-confirmation-mark { display: grid; place-items: center; width: 76px; height: 76px; margin: 0 auto 20px; border-radius: 50%; color: var(--green); background: var(--soft); }
 .entry-confirmation .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
 .entry-confirmation .actions button { width: 100%; }
+.meal-member-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.meal-member-heading h3 { overflow-wrap: anywhere; }
+.meal-member-heading output { flex: none; font-weight: 650; }
+.meal-portion-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.meal-stepper { display: grid; grid-template-columns: minmax(20px, 1fr) minmax(0, 2fr) minmax(20px, 1fr); align-items: stretch; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.meal-stepper button { width: 100%; min-width: 0; padding: 0; background: transparent; }
+.meal-stepper button:hover:enabled { background: var(--soft); }
+.meal-stepper input[type="text"] { min-width: 0; border: 0; padding-inline: 0; text-align: center; background: transparent; }

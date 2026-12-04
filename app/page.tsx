@@ -23,7 +23,7 @@ type Save = (payload: Payload) => Promise<boolean>;
 type ResetCode = { resetCode: string; expiresAt: number };
 type WorkspaceState = { mess: Mess | null; member?: string; owner?: boolean; workspaceId: string | null; workspaces: { id: string; name: string }[] };
 const number = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
-const values = (form: FormData, prefix = "") => Object.fromEntries(slots.map(slot => [slot, number(form.get(prefix + slot))])) as Counts;
+const values = (form: FormData, prefix = "") => Object.fromEntries(slots.map(slot => [slot, number(String(form.get(prefix + slot) ?? "").replace(",", "."))])) as Counts;
 const str = (form: FormData, key: string) => String(form.get(key) ?? "");
 const labels = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
 const nameOf = (mess: Mess, id: string) => mess.people.find(person => person.id === id)?.name ?? "Member";
@@ -46,10 +46,40 @@ function Notes({ label = "Note" }: { label?: string }) {
   const t = useText();
   return <Field label={label}><textarea name="note" rows={3} maxLength={500} placeholder={t("Optional")} /></Field>;
 }
-function MealFields({ counts = zero, prefix = "" }: { counts?: Counts; prefix?: string }) {
-  return <div className="meal-fields">{slots.map(slot => <Field key={slot} label={labels[slot]}>
-    <input name={prefix + slot} type="number" required min="0" max="100" step="0.01" defaultValue={quantity(counts[slot])} />
-  </Field>)}</div>;
+function MealFields({ counts = zero, prefix = "", increments, memberName }: { counts?: Counts; prefix?: string; increments?: Counts; memberName?: string }) {
+  const t = useText();
+  const [draft, setDraft] = useState(() => Object.fromEntries(slots.map(slot => [slot, quantity(counts[slot])])) as Record<keyof Counts, string>);
+  const pattern = String.raw`(?:100(?:[.,]0{1,2})?|[0-9]{1,2}(?:[.,][0-9]{0,2})?|[.,][0-9]{1,2})`;
+  const read = (slot: keyof Counts) => number(draft[slot].replace(",", "."));
+  function adjust(slot: keyof Counts, step: number) {
+    const current = read(slot);
+    const next = Math.min(10000, Math.max(0, (Number.isFinite(current) ? current : 0) + step));
+    setDraft(previous => ({ ...previous, [slot]: quantity(next) }));
+  }
+  return <>
+    {memberName && <div className="meal-member-heading">
+      <h3>{memberName}</h3>
+      <output aria-label={t("Total")}>{t("Total")}: {quantity(slots.reduce((total, slot) => total + (read(slot) || 0), 0))}</output>
+    </div>}
+    <div className={increments ? "meal-fields meal-portion-fields" : "meal-fields"}>
+    {slots.map(slot => {
+      const label = t(labels[slot]);
+      const step = increments?.[slot] ?? 0;
+      return <div className="field" key={slot}>
+        <span>{label}</span>
+        <div className={increments ? "meal-stepper" : undefined}>
+          {increments && <button type="button" className="secondary" aria-label={t("Decrease") + " " + label} disabled={!step || read(slot) <= 0} onClick={() => adjust(slot, -step)}>−</button>}
+          <input aria-label={label} name={prefix + slot} type="text" inputMode="decimal" required pattern={pattern}
+            {...(increments ? { value: draft[slot], onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+              const value = event.target.value;
+              setDraft(previous => ({ ...previous, [slot]: value }));
+            } } : { defaultValue: quantity(counts[slot]) })} />
+          {increments && <button type="button" className="secondary" aria-label={t("Increase") + " " + label} disabled={!step || read(slot) >= 10000} onClick={() => adjust(slot, step)}>+</button>}
+        </div>
+      </div>;
+    })}
+    </div>
+  </>;
 }
 function MemberSelect({ people, name = "member" }: { people: Person[]; name?: string }) {
   const t = useText();
@@ -538,7 +568,7 @@ function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save 
     <div className="meal-fields"><Field label="Date"><input type="date" value={day} min={period.start} max={today} onChange={event => setDay(event.target.value)} /></Field>
       <Field label="Members"><select value={who} onChange={event => setWho(event.target.value)}><option value="all">{t("All members")}</option>{mess.people.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></Field></div>
     <Form key={day + who + JSON.stringify(initialCounts)} save={save} label="Add meal" action={f => ({ op: "meal", date: day, counts: Object.fromEntries(selected.map(person => [person.id, values(f, person.id)])) })}>
-      {selected.map(person => <div className="subrow" key={person.id}><h3>{person.name}</h3><MealFields prefix={person.id} counts={initialCounts[person.id]} /></div>)}
+      {selected.map(person => <div className="subrow" key={person.id}><MealFields memberName={person.name} prefix={person.id} counts={initialCounts[person.id]} increments={mess.mealDefaults ?? zero} /></div>)}
     </Form>
   </Panel></div>;
 }
