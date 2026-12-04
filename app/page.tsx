@@ -22,7 +22,7 @@ type Payload = Record<string, unknown>;
 type Save = (payload: Payload) => Promise<boolean>;
 type ResetCode = { resetCode: string; expiresAt: number };
 type WorkspaceState = { mess: Mess | null; member?: string; owner?: boolean; workspaceId: string | null; workspaces: { id: string; name: string }[] };
-const number = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
+const number = (value: FormDataEntryValue | null) => Math.round(Number(String(value ?? "").replace(",", ".")) * 100);
 const values = (form: FormData, prefix = "") => Object.fromEntries(slots.map(slot => [slot, number(String(form.get(prefix + slot) ?? "").replace(",", "."))])) as Counts;
 const str = (form: FormData, key: string) => String(form.get(key) ?? "");
 const labels = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
@@ -39,8 +39,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function DateField({ value, min, max }: { value?: string; min?: string; max?: string }) {
   return <Field label="Date"><input type="date" name="date" required defaultValue={value ?? dhakaNow().date} min={min} max={max} /></Field>;
 }
+const moneyAmount = "(?:1000000(?:[.,]0{1,2})?|[0-9]{1,6}(?:[.,][0-9]{0,2})?|[.,][0-9]{1,2})";
+const signedMoneyAmount = "-?" + moneyAmount;
+const positiveMoneyAmount = "(?!0*(?:[.,]0*)?$)" + moneyAmount;
 function MoneyField({ name = "amount", label = "Amount (BDT)", signed = false, required = true }: { name?: string; label?: string; signed?: boolean; required?: boolean }) {
-  return <Field label={label}><input name={name} type="number" step="0.01" min={signed ? -1000000 : 0} max={1000000} placeholder="0.00" required={required} /></Field>;
+  return <Field label={label}><input name={name} type="text" inputMode="decimal" pattern={signed ? signedMoneyAmount : moneyAmount} placeholder="0.00" required={required} /></Field>;
 }
 function Notes({ label = "Note" }: { label?: string }) {
   const t = useText();
@@ -637,7 +640,7 @@ function IndividualExpenseFields({ people }: { people: Person[] }) {
             setExcluded(ids => enabled ? ids.filter(id => id !== person.id) : [...ids, person.id]);
           }} /> <span>{person.name}</span></label>
         <input aria-label={`${person.name} amount (BDT)`} name={person.id}
-          type="number" inputMode="decimal" min="0.01" max="1000000" step="0.01"
+          type="text" inputMode="decimal" pattern={positiveMoneyAmount}
           placeholder="0.00" disabled={!checked} required={checked} />
       </div>;
     })}
@@ -655,7 +658,7 @@ function SharedExpenseFields({ people }: { people: Person[] }) {
 
   return <>
     <Field label="Amount (BDT)">
-      <input name="amount" type="number" inputMode="decimal" min="0.01" max="1000000" step="0.01" required
+      <input name="amount" type="text" inputMode="decimal" pattern={positiveMoneyAmount} required
         value={amount} onChange={event => setAmount(event.target.value)} />
     </Field>
     <Notes label="Expense details" />
@@ -797,9 +800,9 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
             : { kind: row.kind, amounts: editedAmounts, note } };
         }}>
           {totalCost ? <Field label="Amount (BDT)">
-            <input name="cost" type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" defaultValue={quantity(row.cost ?? 0)} required />
+            <input name="cost" type="text" inputMode="decimal" pattern={positiveMoneyAmount} defaultValue={quantity(row.cost ?? 0)} required />
           </Field> : amounts.map(([id, amount]) => <Field key={id} label={amounts.length === 1 ? "Amount (BDT)" : `${nameOf(mess, id)} amount (BDT)`}>
-            <input name={id} type="number" inputMode="decimal" step="0.01" min={row.kind === "deposit" ? "-1000000" : "0.01"} max="1000000" defaultValue={quantity(amount)} required />
+            <input name={id} type="text" inputMode="decimal" pattern={row.kind === "deposit" ? signedMoneyAmount : positiveMoneyAmount} defaultValue={quantity(amount)} required />
           </Field>)}
           <Field label="Note"><textarea name="note" rows={3} maxLength={500} defaultValue={row.note} /></Field>
           <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
