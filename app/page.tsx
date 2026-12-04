@@ -770,11 +770,12 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
     <div className="deposit-card-body">
       {row.kind === "shared" ? <div className="ledger-card-line">
         <strong>{row.note || "Shared cost"}</strong><strong className="ledger-card-amount">{money(row.cost ?? 0)}</strong>
-      </div> : row.kind === "food" || row.kind === "individual" ? <p className={row.kind === "food" ? "ledger-card-bazar" : "ledger-card-item"}>
-        {row.note || (row.kind === "food" ? "Meal cost" : "Individual cost")}
-      </p> : null}
+      </div> : row.kind === "individual" ? <p className="ledger-card-item">{row.note || "Individual cost"}</p> : null}
       {row.kind === "food" && <>
-        <p>{money(row.cost ?? 0)}</p>
+        <div className="ledger-card-line meal-cost-heading">
+          <p className="ledger-card-bazar">{row.note || "Meal cost"}</p>
+          <strong className="ledger-card-amount">{money(row.cost ?? 0)}</strong>
+        </div>
         {!!row.shoppers?.length && <p>Shoppers: {row.shoppers.map(id => nameOf(mess, id)).join(", ")}</p>}
       </>}
       {amounts.map(([id, amount]) => <div className={row.kind === "individual" || row.kind === "shared" ? "ledger-card-line member-cost-line" : "ledger-card-line"} key={id}>
