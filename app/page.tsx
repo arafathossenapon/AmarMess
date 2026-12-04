@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createAuthClient } from "better-auth/react";
-import { ArrowUpRight, Bell, CalendarDays, CircleDollarSign, KeyRound, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Bell, CalendarDays, CircleDollarSign, KeyRound, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
 import { activePeriod, dhakaNow, kindLabels, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
 import { LanguageContext, translate, useText } from "./language";
 
@@ -148,7 +148,7 @@ export default function Home() {
   const [feedback, setFeedback] = useState("");
   const [ledgerKind, setLedgerKind] = useState<Entry["kind"]>("meal");
   const [costFormVersion, setCostFormVersion] = useState(0);
-  const [entryConfirmation, setEntryConfirmation] = useState<Entry["kind"] | null>(null);
+  const [entryConfirmation, setEntryConfirmation] = useState<Entry["kind"] | "updated" | "removed" | null>(null);
   const workspace = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
   async function load(selected?: string) {
@@ -192,6 +192,8 @@ export default function Home() {
         return { ...previous, ...data, workspaces };
       });
       if (isEntryKind(payload.op)) setEntryConfirmation(payload.op);
+      else if (payload.op === "updateMeal" || payload.op === "updateDeposit" || payload.op === "updateExpense") setEntryConfirmation("updated");
+      else if (payload.op === "removeEntry") setEntryConfirmation("removed");
       else setFeedback(data.invitation ? "Invitation code (share privately): " + data.invitation : "Changes saved.");
       return true;
     } catch (error) { setError(error instanceof Error ? error.message : "Could not save your changes."); return false; }
@@ -286,7 +288,10 @@ export default function Home() {
         {page === "Add Meal" && (period && can("meal") ? <Meals mess={mess} period={period} save={save} /> : <Panel title="Meals"><p>{period ? "Meal entry is available to the manager and members with meal permission." : "Start an accounting period to record meals."}</p></Panel>)}
         {page === "Add Cost" && (period && can("expense") ? <Expenses formVersion={costFormVersion} mess={mess} period={period} save={save} /> : <Panel title="Expenses"><p>{period ? "A manager or member with expense permission can record costs." : "Start an accounting period to record expenses."}</p></Panel>)}
       </>}
-      {entryConfirmation && page === entryPages[entryConfirmation] &&
+      {(entryConfirmation === "updated" || entryConfirmation === "removed") &&
+        (page === "Active Month Details" || page === "All Month Details") &&
+        <EntryConfirmation kind={entryConfirmation} onClose={() => setEntryConfirmation(null)} onHome={() => go("Home")} />}
+      {isEntryKind(entryConfirmation) && page === entryPages[entryConfirmation] &&
         <EntryConfirmation kind={entryConfirmation} onClose={() => setEntryConfirmation(null)}
           onHome={() => go("Home")} onLedger={() => go("Active Month Details", entryConfirmation)}
           onAddMore={() => {
@@ -473,14 +478,16 @@ function Balances({ mess, period }: { mess: Mess; period: Period }) {
       <td className={row.balance < 0 ? "negative" : "positive"}>{money(row.balance)}</td></tr>; })}</tbody></table></div>;
 }
 function EntryConfirmation({ kind, onClose, onHome, onLedger, onAddMore }: {
-  kind: Entry["kind"]; onClose: () => void; onHome: () => void; onLedger: () => void; onAddMore: () => void;
+  kind: Entry["kind"] | "updated" | "removed"; onClose: () => void; onHome: () => void; onLedger?: () => void; onAddMore?: () => void;
 }) {
   const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const { title, note, view, more, Icon } = kind === "meal"
+  const { title, note, view, more, Icon } = kind === "updated" || kind === "removed"
+    ? { title: kind === "updated" ? "Entry updated successfully" : "Entry deleted successfully", note: "The month details reflect your change.", view: "Back to month details", more: "", Icon: CheckCircle2 }
+    : kind === "meal"
     ? { title: "Meal added successfully", note: "View your meals in Active Month Details.", view: "View meals", more: "Add more meals", Icon: Soup }
     : kind === "deposit"
       ? { title: "Deposit added successfully", note: "View your deposit in Active Month Details.", view: "View deposits", more: "Add another deposit", Icon: Wallet }
@@ -490,8 +497,8 @@ function EntryConfirmation({ kind, onClose, onHome, onLedger, onAddMore }: {
     <h2 id="entry-confirmation-title">{t(title)}</h2>
     <p id="entry-confirmation-note">{t(note)}</p>
     <div className="actions">
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onLedger(); }}>{t(view)}</button>
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onAddMore(); }}>{t(more)}</button>
+      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onLedger?.(); }}>{t(view)}</button>
+      {onAddMore && <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onAddMore(); }}>{t(more)}</button>}
       <button type="button" className="primary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
     </div>
   </dialog>;
