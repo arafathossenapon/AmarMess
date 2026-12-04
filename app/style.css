@@ -333,3 +333,6 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .ledger-card-item { color: var(--ink); font-weight: 750; }
 .member-cost-line { justify-content: flex-start; gap: 2px 8px; }
 .member-cost-line > :last-child { margin-inline-start: 0; }
+.notification-icon { display: inline-flex; position: relative; flex-shrink: 0; }
+.notification-badge { position: absolute; z-index: 1; top: -6px; inset-inline-start: 75%; padding: 0 4px; border-radius: 10px; background: var(--surface); color: #b42318; font-size: .85rem; font-weight: 800; line-height: 1.2; }
+.activity-card:hover { border-color: var(--green); }

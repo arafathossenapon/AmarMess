@@ -203,6 +203,47 @@ export default function Home() {
     if (workspaceId) sessionStorage.setItem("amarmess-workspace", workspaceId);
     else if (workspaceId === null) sessionStorage.removeItem("amarmess-workspace");
   }, [workspaceId]);
+  useEffect(() => {
+    if (!workspaceId || !state?.member) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function refreshActivity() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const response = await fetch("/api/ledger", {
+          headers: { "x-mess-id": workspaceId! }, cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const latest: WorkspaceState = await response.json();
+        if (latest.workspaceId === workspaceId) {
+          setState(previous => previous === state ? latest : previous);
+        }
+      } catch {
+        // A temporary network failure can be retried on the next interval.
+      } finally { pending = false; }
+    }
+    const timer = window.setInterval(refreshActivity, 10_000);
+    document.addEventListener("visibilitychange", refreshActivity);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshActivity);
+    };
+  }, [state, workspaceId]);
+  const updates = state?.mess && state.member ? activityEntries(state.mess, state.member) : [];
+  const readKey = workspaceId && state?.member ? "amarmess-notifications:" + workspaceId + ":" + state.member : "";
+  const latestActivity = updates[0]?.createdAt ?? "";
+  const [seen, setSeen] = useState<{ key: string; time: string }>({ key: "", time: "" });
+  useEffect(() => {
+    if (!readKey) return;
+    const stored = localStorage.getItem(readKey) ?? "";
+    const time = page === "Notifications" && latestActivity > stored ? latestActivity : stored;
+    if (time !== stored) localStorage.setItem(readKey, time);
+    setSeen({ key: readKey, time });
+  }, [readKey, page, latestActivity]);
+  const unread = page === "Notifications" || seen.key !== readKey ? 0 : updates.filter(row => row.createdAt > seen.time).length;
+  const badge = unread > 0 && <span className="notification-badge" aria-label={unread + " unread notifications"}>{unread}</span>;
   async function postLedger(payload: Payload) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (workspaceId) headers["x-mess-id"] = workspaceId;
@@ -274,7 +315,7 @@ export default function Home() {
   const can = (permission: "deposit" | "meal" | "expense") => manager || !!user?.permissions.includes(permission);
   const shortcuts = [nav[0], nav[2], nav[4], accountNav[0], accountNav[1]];
   const navigation = <><nav aria-label={t("Workspace")}>{nav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
-      <Icon size={19} />{t(item)}</button>)}</nav><nav className="account-nav" aria-label={t("Account")}>{accountNav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}><Icon size={19} />{t(item)}</button>)}</nav><button className="logout" onClick={logout}><LogOut size={18} /> {t("Sign out")}</button></>;
+      <Icon size={19} />{t(item)}</button>)}</nav><nav className="account-nav" aria-label={t("Account")}>{accountNav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}><span className="notification-icon"><Icon size={19} aria-hidden />{item === "Notifications" && badge}</span>{t(item)}</button>)}</nav><button className="logout" onClick={logout}><LogOut size={18} /> {t("Sign out")}</button></>;
   return <LanguageContext.Provider value={language}><div className="shell" lang={language}>
     <aside><div className="sidebar-header">
       {mess && <button type="button" className="mobile-menu secondary" aria-label={t("Open menu")} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="workspace-drawer" onClick={() => {
@@ -313,7 +354,7 @@ export default function Home() {
         {page === "Mess Members" && <Members key={workspaceId} mess={mess} period={period} user={user} manager={manager} owner={!!state.owner} save={save} generateReset={generateReset} />}
         {page === "Mess Settings" && <SettingsPage mess={mess} manager={manager} save={save} />}
         {page === "Profile" && <Profile user={user} save={save} />}
-        {page === "Notifications" && <Activity mess={mess} user={user} />}
+        {page === "Notifications" && <Activity mess={mess} user={user} updates={updates} />}
         {page === "Add Deposit" && <div className="deposit-entry"><Panel title="Record a deposit">{period && can("deposit")
           ? <Form save={save} label="Add deposit" resetOnSuccess action={f => ({ op: "deposit", date: str(f, "date"), member: str(f, "member"), amount: number(f.get("amount")), note: str(f, "note") })}>
             <DateField min={period.start} max={dhakaNow().date} /><MemberSelect people={mess.people} /><MoneyField signed /><Notes />
@@ -334,7 +375,7 @@ export default function Home() {
     </main>
     {mess && user && <nav className="mobile-shortcuts" aria-label={t("Quick navigation")}>
       {shortcuts.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
-        <Icon size={20} aria-hidden /><span>{t(item === "Active Month Details" ? "Ledger" : item === "Add Meal" ? "Meals" : item)}</span>
+        <span className="notification-icon"><Icon size={20} aria-hidden />{item === "Notifications" && badge}</span><span>{t(item === "Active Month Details" ? "Ledger" : item === "Add Meal" ? "Meals" : item)}</span>
       </button>)}
     </nav>}
   </div></LanguageContext.Provider>;
@@ -626,8 +667,8 @@ function ShopperPicker({ people }: { people: Person[] }) {
     </select>
   </fieldset>;
 }
-function IndividualExpenseFields({ people }: { people: Person[] }) {
-  const [excluded, setExcluded] = useState<string[]>([]);
+function IndividualExpenseFields({ people, initialAmounts }: { people: Person[]; initialAmounts?: Record<string, number> }) {
+  const [excluded, setExcluded] = useState(() => initialAmounts ? people.filter(person => !(person.id in initialAmounts)).map(person => person.id) : []);
   return <fieldset className="individual-cost-members">
     <legend>Individual charges</legend>
     <p>Uncheck anyone you want to exclude, then enter the amounts.</p>
@@ -641,14 +682,14 @@ function IndividualExpenseFields({ people }: { people: Person[] }) {
           }} /> <span>{person.name}</span></label>
         <input aria-label={`${person.name} amount (BDT)`} name={person.id}
           type="text" inputMode="decimal" pattern={positiveMoneyAmount}
-          placeholder="0.00" disabled={!checked} required={checked} />
+          placeholder="0.00" defaultValue={initialAmounts?.[person.id] === undefined ? undefined : quantity(initialAmounts[person.id])} disabled={!checked} required={checked} />
       </div>;
     })}
   </fieldset>;
 }
-function SharedExpenseFields({ people }: { people: Person[] }) {
-  const [amount, setAmount] = useState("");
-  const [excluded, setExcluded] = useState<string[]>([]);
+function SharedExpenseFields({ people, entry }: { people: Person[]; entry?: Entry }) {
+  const [amount, setAmount] = useState(entry ? quantity(entry.cost ?? 0) : "");
+  const [excluded, setExcluded] = useState(() => entry ? people.filter(person => !(person.id in (entry.amounts ?? {}))).map(person => person.id) : []);
   const selected = people.filter(person => !excluded.includes(person.id));
   const cents = number(amount);
   const validAmount = Number.isFinite(cents) && cents >= 1 && cents <= 100000000;
@@ -661,7 +702,7 @@ function SharedExpenseFields({ people }: { people: Person[] }) {
       <input name="amount" type="text" inputMode="decimal" pattern={positiveMoneyAmount} required
         value={amount} onChange={event => setAmount(event.target.value)} />
     </Field>
-    <Notes label="Expense details" />
+    <Field label="Expense details"><textarea name="note" rows={3} maxLength={500} defaultValue={entry?.note} /></Field>
     <fieldset className="shared-split">
       <legend>Split equally among</legend>
       <div className="shared-split-summary" role="status">
@@ -747,6 +788,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [editVersion, setEditVersion] = useState(0);
   const amounts = Object.entries(row.amounts ?? {});
   const category = { deposit: "deposit", food: "meal cost", shared: "shared cost", individual: "individual cost", meal: "meal" }[row.kind];
   const totalCost = row.kind === "food" || row.kind === "shared";
@@ -790,7 +832,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
     {editable && <>
       <button type="button" className="deposit-action secondary" aria-label={"Edit " + category} title={"Edit " + category} aria-haspopup="dialog" onClick={() => {
         setFailed(false);
-        dialog.current?.querySelector("form")?.reset();
+        setEditVersion(version => version + 1);
         dialog.current?.showModal();
         dialog.current?.querySelector("input")?.focus();
       }}><Pencil size={18} aria-hidden /></button>
@@ -803,20 +845,25 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
         </div>
         <p>{[...(row.shoppers ?? amounts.map(([id]) => id)).map(id => nameOf(mess, id)), formatDate(row.date)].join(" · ")}</p>
         {failed && <p className="notice error" role="alert">The change could not be saved. Close this window to see the error.</p>}
-        <Form label="Update" save={change} action={f => {
+        <Form key={editVersion} label="Update" save={change} action={f => {
           const note = str(f, "note");
           const editedAmounts = Object.fromEntries(amounts.map(([id]) => [id, number(f.get(id))]));
           if (row.kind === "deposit") return { op: "updateDeposit", entry: row.id, amounts: editedAmounts, note };
+          const people = f.getAll("people").map(String);
+          if (row.kind === "shared") return { op: "updateExpense", entry: row.id, changes: { kind: "shared", cost: number(f.get("amount")), members: people, note } };
+          if (row.kind === "individual") return { op: "updateExpense", entry: row.id, changes: { kind: "individual", amounts: Object.fromEntries(people.map(id => [id, number(f.get(id))])), note } };
           return { op: "updateExpense", entry: row.id, changes: totalCost
             ? { kind: row.kind, cost: number(f.get("cost")), note }
             : { kind: row.kind, amounts: editedAmounts, note } };
         }}>
-          {totalCost ? <Field label="Amount (BDT)">
+          {row.kind === "shared" ? <SharedExpenseFields people={mess.people} entry={row} />
+            : row.kind === "individual" ? <IndividualExpenseFields people={mess.people} initialAmounts={row.amounts ?? {}} />
+            : totalCost ? <Field label="Amount (BDT)">
             <input name="cost" type="text" inputMode="decimal" pattern={positiveMoneyAmount} defaultValue={quantity(row.cost ?? 0)} required />
           </Field> : amounts.map(([id, amount]) => <Field key={id} label={amounts.length === 1 ? "Amount (BDT)" : `${nameOf(mess, id)} amount (BDT)`}>
             <input name={id} type="text" inputMode="decimal" pattern={row.kind === "deposit" ? signedMoneyAmount : positiveMoneyAmount} defaultValue={quantity(amount)} required />
           </Field>)}
-          <Field label="Note"><textarea name="note" rows={3} maxLength={500} defaultValue={row.note} /></Field>
+          {row.kind !== "shared" && <Field label="Note"><textarea name="note" rows={3} maxLength={500} defaultValue={row.note} /></Field>}
           <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
         </Form>
       </dialog>
@@ -1095,11 +1142,13 @@ function Profile({ user, save }: { user: Person; save: Save }) {
     <button className="primary">{t("Update password")}</button>{status && <p role="status">{t(status)}</p>}
   </form></Panel></div></div>;
 }
-function Activity({ mess, user }: { mess: Mess; user: Person }) {
-  const [limit, setLimit] = useState(12);
-  const updates = mess.periods.flatMap(period => period.entries)
-    .filter(row => row.kind === "food" || user.id in (row.amounts ?? {}) || user.id in (row.counts ?? {}))
+function activityEntries(mess: Mess, memberId: string) {
+  return mess.periods.flatMap(period => period.entries)
+    .filter(row => row.kind === "food" || memberId in (row.amounts ?? {}) || memberId in (row.counts ?? {}))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.date.localeCompare(a.date));
+}
+function Activity({ mess, user, updates }: { mess: Mess; user: Person; updates: Entry[] }) {
+  const [limit, setLimit] = useState(12);
   return <section className="activity-feed" aria-label="Recent activity">
     {updates.length ? <ul>{updates.slice(0, limit).map(row => {
       const ownAmount = row.amounts?.[user.id] ?? 0;
@@ -1112,14 +1161,14 @@ function Activity({ mess, user }: { mess: Mess; user: Person }) {
         shared: () => money(ownAmount) + " charged to you for a shared expense",
         individual: () => money(ownAmount) + " charged to you for an individual expense",
       }[row.kind]();
-      return <li className="activity-card" key={row.id}>
+      return <li key={row.id}><a className="activity-card" href={pageHash("Active Month Details") + "?category=" + row.kind}>
         <div className="activity-icon" data-kind={row.kind}><Icon size={22} aria-hidden /></div>
         <div><p className="activity-message">{message}</p>
           {row.note && <p>{row.note}</p>}
           {ownCredit > 0 && <p>{money(ownCredit)} credited to your deposits</p>}
           <footer><span>{kindLabels[row.kind]} · {nameOf(mess, row.actor)}</span><time dateTime={row.date}>{formatDate(row.date)}</time></footer>
         </div>
-      </li>;
+      </a></li>;
     })}</ul> : <p>No meal, deposit or expense updates to show.</p>}
     {updates.length > limit && <button className="secondary" onClick={() => setLimit(limit + 12)}>Load more</button>}
   </section>;

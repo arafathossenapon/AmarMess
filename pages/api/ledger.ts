@@ -54,7 +54,7 @@ const actions = z.discriminatedUnion("op", [
   z.object({ op: z.literal("updateDeposit"), entry: id, amounts: z.record(id, z.number().int().min(-100000000).max(100000000)), note: text }),
   z.object({ op: z.literal("updateExpense"), entry: id, changes: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("food"), cost: cash, note: text }),
-    z.object({ kind: z.literal("shared"), cost: cash, note: text }),
+    z.object({ kind: z.literal("shared"), cost: cash, members: z.array(id).min(1).optional(), note: text }),
     z.object({ kind: z.literal("individual"), amounts: z.record(id, cash), note: text }),
   ]) }),
   z.object({ op: z.literal("removeEntry"), entry: id }),
@@ -277,16 +277,21 @@ api.all("/api/ledger", async (req, res) => {
       const expense = current().entries.find(row => row.id === a.entry && row.kind === changes.kind);
       check(expense, "Expense not found.");
       if (changes.kind === "individual") {
-        const members = Object.keys(expense.amounts ?? {});
-        check(members.length && Object.keys(changes.amounts).length === members.length &&
-          members.every(id => changes.amounts[id] !== undefined), "Enter an amount for each member on this expense.");
+        const members = Object.keys(changes.amounts);
+        check(members.length, "Select at least one member.");
+        members.forEach(member);
         expense.amounts = changes.amounts;
-      } else if (expense.cost !== changes.cost) {
-        if (changes.kind === "shared") {
-          const members = Object.keys(expense.amounts ?? {});
-          check(members.length, "No members are assigned to this shared expense.");
+      } else if (changes.kind === "shared") {
+        const previous = Object.keys(expense.amounts ?? {});
+        const members = changes.members ? [...new Set(changes.members)] : previous;
+        check(members.length, "Select at least one member.");
+        members.forEach(member);
+        if (expense.cost !== changes.cost || members.length !== previous.length || members.some(id => !previous.includes(id))) {
           expense.amounts = split(changes.cost, Object.fromEntries(members.map(id => [id, 1])));
-        } else if (Object.keys(expense.credits ?? {}).length) {
+        }
+        expense.cost = changes.cost;
+      } else if (expense.cost !== changes.cost) {
+        if (Object.keys(expense.credits ?? {}).length) {
           expense.credits = split(changes.cost, Object.fromEntries(Object.keys(expense.credits!).map(id => [id, 1])));
         }
         expense.cost = changes.cost;
