@@ -336,3 +336,17 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .notification-icon { display: inline-flex; position: relative; flex-shrink: 0; }
 .notification-badge { position: absolute; z-index: 1; top: -6px; inset-inline-start: 75%; padding: 0 4px; border-radius: 10px; background: var(--surface); color: #b42318; font-size: .85rem; font-weight: 800; line-height: 1.2; }
 .activity-card:hover { border-color: var(--green); }
+.shared-cost-card { background: #fff; overflow: hidden; }
+.shared-cost-heading { flex-wrap: nowrap; }
+.shared-cost-heading .ledger-card-amount { flex-shrink: 0; white-space: nowrap; }
+.shared-cost-members {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  margin: 0 -14px -14px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: #f3f4f4;
+}
+.shared-cost-member { display: grid; grid-template-columns: minmax(0, auto) max-content; justify-content: start; align-items: baseline; gap: 12px; overflow-wrap: anywhere; }
+.shared-cost-member strong { font-variant-numeric: tabular-nums; }

@@ -785,6 +785,7 @@ function Periods({ mess, manager, archive, save, initialKind }: { initialKind: E
   </div>;
 }
 function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess; editable: boolean; save: Save }) {
+  const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -807,10 +808,10 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
     } finally { setBusy(false); }
   }
 
-  return <li className="deposit-card">
+  return <li className={row.kind === "shared" ? "deposit-card shared-cost-card" : "deposit-card"}>
     <div className="deposit-date" aria-hidden><strong>{Number(day)}</strong><span>{monthLabel || month}</span></div>
     <div className="deposit-card-body">
-      {row.kind === "shared" ? <div className="ledger-card-line">
+      {row.kind === "shared" ? <div className="ledger-card-line shared-cost-heading">
         <strong>{row.note || "Shared cost"}</strong><strong className="ledger-card-amount">{money(row.cost ?? 0)}</strong>
       </div> : row.kind === "individual" ? <p className="ledger-card-item">{row.note || "Individual cost"}</p> : null}
       {row.kind === "food" && <>
@@ -820,10 +821,10 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
         </div>
         {!!row.shoppers?.length && <p>Shoppers: {row.shoppers.map(id => nameOf(mess, id)).join(", ")}</p>}
       </>}
-      {amounts.map(([id, amount]) => <div className={row.kind === "individual" || row.kind === "shared" ? "ledger-card-line member-cost-line" : "ledger-card-line"} key={id}>
+      {row.kind !== "shared" && amounts.map(([id, amount]) => <div className={row.kind === "individual" ? "ledger-card-line member-cost-line" : "ledger-card-line"} key={id}>
         <span>{nameOf(mess, id)}</span>
-        {(row.kind === "individual" || row.kind === "shared") && <span aria-hidden="true">—</span>}
-        <strong className={row.kind === "shared" ? undefined : "ledger-card-amount"}>{money(amount)}</strong>
+        {row.kind === "individual" && <span aria-hidden="true">—</span>}
+        <strong className="ledger-card-amount">{money(amount)}</strong>
       </div>)}
       {Object.entries(row.credits ?? {}).map(([id, amount]) => <p key={id}>{nameOf(mess, id)} credited {money(amount)}</p>)}
       <time dateTime={row.date}>{formatDate(row.date)}</time>
@@ -868,6 +869,12 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
         </Form>
       </dialog>
     </>}
+    {row.kind === "shared" && amounts.length > 0 && <ul className="shared-cost-members" aria-label={t("Members")}>
+      {amounts.map(([id, amount]) => <li className="shared-cost-member" key={id}>
+        <span>{nameOf(mess, id)}</span>
+        <strong>{money(amount)}</strong>
+      </li>)}
+    </ul>}
   </li>;
 }
 function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; records: Entry[]; limit: number; editable: boolean; save: Save }) {
