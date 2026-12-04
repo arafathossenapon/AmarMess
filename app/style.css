@@ -350,3 +350,17 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 }
 .shared-cost-member { display: grid; grid-template-columns: minmax(0, auto) max-content; justify-content: start; align-items: baseline; gap: 12px; overflow-wrap: anywhere; }
 .shared-cost-member strong { font-variant-numeric: tabular-nums; }
+.shared-cost-edit { width: min(calc(100% - 20px), 520px); max-height: calc(100dvh - 20px); padding: 12px; }
+.shared-cost-edit .entry-dialog-heading { align-items: center; gap: 8px; margin-bottom: 4px; }
+.shared-cost-edit h2 { font-size: 1rem; }
+.shared-cost-edit > p { margin-bottom: 6px; font-size: .8rem; }
+.shared-cost-edit form { gap: 6px; }
+.shared-cost-edit .field { gap: 2px; }
+.shared-cost-edit input[name="amount"], .shared-cost-edit textarea { min-height: 32px; padding-block: 4px; }
+.shared-cost-edit .shared-split { gap: 2px; padding: 4px 5px; }
+.shared-cost-edit .shared-split-summary { padding: 4px 6px; margin-bottom: 2px; }
+.shared-cost-edit .shared-split-summary strong { display: inline; font-size: .9rem; }
+.shared-cost-edit .shared-split-summary p { display: inline; margin-inline-start: 6px; font-size: .75rem; }
+.shared-cost-edit .shared-split-row { min-height: 29px; padding: 2px 5px; gap: 5px; font-size: .82rem; }
+.shared-cost-edit .shared-split-amount { padding: 1px 4px; }
+.shared-cost-edit .shared-split-amount small { display: none; }
