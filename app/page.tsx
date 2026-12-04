@@ -768,12 +768,23 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
   return <li className="deposit-card">
     <div className="deposit-date" aria-hidden><strong>{Number(day)}</strong><span>{monthLabel || month}</span></div>
     <div className="deposit-card-body">
-      {totalCost && <p><strong>{money(row.cost ?? 0)}</strong></p>}
-      {row.kind === "food" && !!row.shoppers?.length && <p>Shoppers: {row.shoppers.map(id => nameOf(mess, id)).join(", ")}</p>}
-      {amounts.map(([id, amount]) => <div key={id}><strong>{nameOf(mess, id)}</strong><p>{money(amount)}</p></div>)}
+      {row.kind === "shared" ? <div className="ledger-card-line">
+        <strong>{row.note || "Shared cost"}</strong><strong className="ledger-card-amount">{money(row.cost ?? 0)}</strong>
+      </div> : row.kind === "food" || row.kind === "individual" ? <p className={row.kind === "food" ? "ledger-card-bazar" : "ledger-card-item"}>
+        {row.note || (row.kind === "food" ? "Meal cost" : "Individual cost")}
+      </p> : null}
+      {row.kind === "food" && <>
+        <p>{money(row.cost ?? 0)}</p>
+        {!!row.shoppers?.length && <p>Shoppers: {row.shoppers.map(id => nameOf(mess, id)).join(", ")}</p>}
+      </>}
+      {amounts.map(([id, amount]) => <div className={row.kind === "individual" || row.kind === "shared" ? "ledger-card-line member-cost-line" : "ledger-card-line"} key={id}>
+        <span>{nameOf(mess, id)}</span>
+        {(row.kind === "individual" || row.kind === "shared") && <span aria-hidden="true">—</span>}
+        <strong className={row.kind === "shared" ? undefined : "ledger-card-amount"}>{money(amount)}</strong>
+      </div>)}
       {Object.entries(row.credits ?? {}).map(([id, amount]) => <p key={id}>{nameOf(mess, id)} credited {money(amount)}</p>)}
       <time dateTime={row.date}>{formatDate(row.date)}</time>
-      {row.note && <p>{row.note}</p>}
+      {row.kind === "deposit" && row.note && <p>{row.note}</p>}
     </div>
     {editable && <>
       <button type="button" className="deposit-action secondary" aria-label={"Edit " + category} title={"Edit " + category} aria-haspopup="dialog" onClick={() => {
