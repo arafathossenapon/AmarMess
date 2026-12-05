@@ -11,7 +11,7 @@ export const pushConfigured = () => !!(process.env.WEB_PUSH_PUBLIC_KEY && proces
 
 function sendPhonePush(device: PushSubscription, notification: { body: string; workspace?: string; category?: Entry["kind"] }) {
   return sendNotification(device, JSON.stringify(notification), {
-    TTL: 300, timeout: 4000,
+    TTL: 300, urgency: "high", timeout: 4000,
     vapidDetails: { subject: new URL(process.env.BETTER_AUTH_URL!).origin,
       publicKey: process.env.WEB_PUSH_PUBLIC_KEY!, privateKey: process.env.WEB_PUSH_PRIVATE_KEY! },
   });
