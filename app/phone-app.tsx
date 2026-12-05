@@ -5,11 +5,15 @@ interface InstallPrompt extends Event {
   prompt(): Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-async function registerDevice(subscription: PushSubscription, remove = false) {
-  const response = await fetch("/api/push", {
+function pushRequest(payload: object) {
+  return fetch("/api/push", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(remove ? { endpoint: subscription.endpoint, remove } : subscription),
+    body: JSON.stringify(payload),
   });
+}
+
+async function registerDevice(subscription: PushSubscription, remove = false) {
+  const response = await pushRequest(remove ? { endpoint: subscription.endpoint, remove } : subscription);
   if (!response.ok) throw new Error("Could not update phone notifications.");
 }
 
@@ -57,10 +61,12 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
     void Promise.all([
       fetch("/api/push").then(response => response.json()),
       navigator.serviceWorker.getRegistration().then(registration => registration?.pushManager.getSubscription()),
-    ]).then(([config, subscription]) => {
+    ]).then(async ([config, subscription]) => {
+      const registered = subscription && Notification.permission === "granted" &&
+        (await pushRequest({ endpoint: subscription.endpoint, check: true })).ok;
       if (!active) return;
       setKey(config.key ?? undefined);
-      setSubscribed(!!subscription);
+      setSubscribed(!!registered);
     }).catch(() => {});
     return () => { active = false; };
   }, [signedIn]);
@@ -83,14 +89,41 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
         try { await registerDevice(subscription); }
         catch (error) { await subscription.unsubscribe(); throw error; }
         setSubscribed(true);
+        setMessage("Phone notifications enabled.");
       }
     } catch {
       setMessage("Could not update phone notifications. Try again.");
     } finally { setBusy(false); }
   }
 
+  async function testPush() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) {
+        setSubscribed(false);
+        setMessage("Enable phone notifications again to reconnect this device.");
+        return;
+      }
+      const response = await pushRequest({ endpoint: subscription.endpoint, test: true });
+      if (response.status === 404 || response.status === 410) {
+        await subscription.unsubscribe();
+        setSubscribed(false);
+        setMessage("Enable phone notifications again to reconnect this device.");
+      } else if (response.ok) {
+        setMessage("Test sent. Check your phone’s notification bar.");
+      } else {
+        setMessage("The push service rejected the test. Try again.");
+      }
+    } catch {
+      setMessage("Could not send the test notification. Try again.");
+    } finally { setBusy(false); }
+  }
+
   const showInstall = !installed && !dismissed && (ios || android || prompt);
-  const showPush = signedIn && (settings || installed) && key && (!ios || installed);
+  const showPush = signedIn && (settings || installed || android) && key && (!ios || installed);
   if (!showInstall && !showPush) return null;
   return <section className="phone-app" aria-label="AmarMess on your phone">
     {showInstall && <>
@@ -108,6 +141,8 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
         setDismissed(true);
       }}>Dismiss</button>
     </>}
+    {showPush && !subscribed && <p>Allow phone notifications to receive ledger updates when AmarMess is closed.</p>}
+    {showPush && subscribed && settings && <button type="button" className="secondary" disabled={busy} onClick={testPush}>Send test notification</button>}
     {showPush && (!subscribed || settings) && <button className="secondary" type="button" disabled={busy}
       onClick={togglePush}>{subscribed ? "Turn off phone notifications" : "Enable phone notifications"}</button>}
     {message && <p role="status">{message}</p>}

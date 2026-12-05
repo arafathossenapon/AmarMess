@@ -8,9 +8,13 @@ self.addEventListener("push", event => {
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const { workspace, category } = event.notification.data;
+  const { workspace, category } = event.notification.data ?? {};
   const url = new URL("/", self.location.origin);
-  url.searchParams.set("workspace", workspace);
-  url.hash = "active-month-details?category=" + encodeURIComponent(category);
+  if (workspace && category) {
+    url.searchParams.set("workspace", workspace);
+    url.hash = "active-month-details?category=" + encodeURIComponent(category);
+  } else {
+    url.hash = "notifications";
+  }
   event.waitUntil(self.clients.openWindow(url.href));
 });
