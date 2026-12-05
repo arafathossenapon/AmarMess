@@ -21,7 +21,7 @@ const isEntryKind = (value: unknown): value is Entry["kind"] =>
 type Payload = Record<string, unknown>;
 type Save = (payload: Payload) => Promise<boolean>;
 type ResetCode = { resetCode: string; expiresAt: number };
-type WorkspaceState = { mess: Mess | null; member?: string; owner?: boolean; workspaceId: string | null; workspaces: { id: string; name: string }[] };
+type WorkspaceState = { revision?: number; mess: Mess | null; member?: string; owner?: boolean; workspaceId: string | null; workspaces: { id: string; name: string }[] };
 const number = (value: FormDataEntryValue | null) => Math.round(Number(String(value ?? "").replace(",", ".")) * 100);
 const values = (form: FormData, prefix = "") => Object.fromEntries(slots.map(slot => [slot, number(String(form.get(prefix + slot) ?? "").replace(",", "."))])) as Counts;
 const str = (form: FormData, key: string) => String(form.get(key) ?? "");
@@ -212,9 +212,9 @@ export default function Home() {
       pending = true;
       try {
         const response = await fetch("/api/ledger", {
-          headers: { "x-mess-id": workspaceId! }, cache: "no-store", signal: controller.signal,
+          headers: { "x-mess-id": workspaceId!, "x-ledger-revision": String(state?.revision ?? "") }, cache: "no-store", signal: controller.signal,
         });
-        if (!response.ok) return;
+        if (!response.ok || response.status === 204) return;
         const latest: WorkspaceState = await response.json();
         if (latest.workspaceId === workspaceId) {
           setState(previous => previous === state ? latest : previous);
@@ -247,6 +247,7 @@ export default function Home() {
   async function postLedger(payload: Payload) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (workspaceId) headers["x-mess-id"] = workspaceId;
+    if (state?.revision !== undefined) headers["x-ledger-revision"] = String(state.revision);
     const response = await fetch("/api/ledger", { method: "POST", headers, body: JSON.stringify(payload) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
@@ -261,6 +262,13 @@ export default function Home() {
       const data = await postLedger(payload);
       setState(previous => {
         if (!previous || previous.workspaceId !== workspaceId) return previous;
+        if (data.workspaceId === workspaceId && previous.revision !== undefined && data.revision < previous.revision) return previous;
+        if (data.periodId && previous.mess) {
+          if (previous.revision === data.revision) return previous;
+          const periods = previous.mess.periods.map(period => period.id === data.periodId
+            ? { ...period, entries: data.entries ?? [...period.entries, data.appended] } : period);
+          return { ...previous, revision: data.revision, mess: { ...previous.mess, periods } };
+        }
         const workspaces = data.workspaces ?? previous.workspaces.map(item =>
           item.id === data.workspaceId ? { ...item, name: data.mess.name } : item);
         return { ...previous, ...data, workspaces };
@@ -551,6 +559,21 @@ function Balances({ mess, period }: { mess: Mess; period: Period }) {
       {[row.opening, row.deposits, row.food, row.individual, row.shared, row.expense].map((item, index) => <td key={index}>{money(item)}</td>)}
       <td className={row.balance < 0 ? "negative" : "positive"}>{money(row.balance)}</td></tr>; })}</tbody></table></div>;
 }
+function closeWithMotion(dialog: HTMLDialogElement | null, afterClose?: () => void) {
+  if (!dialog?.open) { afterClose?.(); return; }
+  if (dialog.classList.contains("dialog-leaving")) return;
+  function finish() {
+    dialog!.close();
+    dialog!.classList.remove("dialog-leaving");
+    afterClose?.();
+  }
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { finish(); return; }
+  dialog.classList.add("dialog-leaving");
+  const exit = dialog.getAnimations().find(animation => animation instanceof CSSAnimation && animation.animationName === "dialog-out");
+  if (exit) void exit.finished.then(finish, finish);
+  else finish();
+}
+
 function EntryConfirmation({ kind, onClose, onHome, onLedger, onAddMore }: {
   kind: Entry["kind"] | "updated" | "removed"; onClose: () => void; onHome: () => void; onLedger?: () => void; onAddMore?: () => void;
 }) {
@@ -566,14 +589,14 @@ function EntryConfirmation({ kind, onClose, onHome, onLedger, onAddMore }: {
     : kind === "deposit"
       ? { title: "Deposit added successfully", note: "View your deposit in Active Month Details.", view: "View deposits", more: "Add another deposit", Icon: Wallet }
       : { title: "Cost added successfully", note: "View your cost in Active Month Details.", view: "View costs", more: "Add another cost", Icon: ShoppingBasket };
-  return <dialog ref={dialog} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" aria-describedby="entry-confirmation-note" onClose={onClose}>
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeWithMotion(event.currentTarget); }} className="meal-default-dialog entry-confirmation" aria-labelledby="entry-confirmation-title" aria-describedby="entry-confirmation-note" onClose={onClose}>
     <div className="entry-confirmation-mark"><Icon size={36} aria-hidden /></div>
     <h2 id="entry-confirmation-title">{t(title)}</h2>
     <p id="entry-confirmation-note">{t(note)}</p>
     <div className="actions">
-      <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onLedger?.(); }}>{t(view)}</button>
-      {onAddMore && <button type="button" className="secondary" onClick={() => { dialog.current?.close(); onAddMore(); }}>{t(more)}</button>}
-      <button type="button" className="primary" onClick={() => { dialog.current?.close(); onHome(); }}>{t("Go to Home")}</button>
+      <button type="button" className="secondary" onClick={() => closeWithMotion(dialog.current, onLedger)}>{t(view)}</button>
+      {onAddMore && <button type="button" className="secondary" onClick={() => closeWithMotion(dialog.current, onAddMore)}>{t(more)}</button>}
+      <button type="button" className="primary" onClick={() => closeWithMotion(dialog.current, onHome)}>{t("Go to Home")}</button>
     </div>
   </dialog>;
 }
@@ -594,19 +617,19 @@ function Meals({ mess, period, save }: { mess: Mess; period: Period; save: Save 
       settings.current?.querySelector("form")?.reset();
       settings.current?.showModal();
     }}>{t("Default meal settings")}</button></div>
-    <dialog ref={settings} className="meal-default-dialog" aria-labelledby="meal-default-title">
+    <dialog ref={settings} onCancel={event => { event.preventDefault(); closeWithMotion(event.currentTarget); }} className="meal-default-dialog" aria-labelledby="meal-default-title">
       <h2 id="meal-default-title">{t("Default meal settings")}</h2>
       <p>{t("These amounts prefill unsaved meals for every member. You can adjust them before saving the day.")}</p>
       {settingsError && <p className="notice error" role="alert">Defaults could not be saved. Close this window to see the error.</p>}
       <Form label="Save defaults" action={f => ({ op: "mealDefaults", counts: values(f) })} save={async payload => {
         setSettingsError(false);
         const saved = await save(payload);
-        if (saved) settings.current?.close();
+        if (saved) closeWithMotion(settings.current);
         else setSettingsError(true);
         return saved;
       }}>
         <MealFields counts={mess.mealDefaults} />
-        <button type="button" className="secondary" onClick={() => settings.current?.close()}>{t("Cancel")}</button>
+        <button type="button" className="secondary" onClick={() => closeWithMotion(settings.current)}>{t("Cancel")}</button>
       </Form>
     </dialog>
     <div className="meal-fields"><Field label="Date"><input type="date" value={day} min={period.start} max={today} onChange={event => setDay(event.target.value)} /></Field>
@@ -802,7 +825,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
     setFailed(false);
     try {
       const saved = await save(payload);
-      if (saved) dialog.current?.close();
+      if (saved) closeWithMotion(dialog.current);
       else setFailed(true);
       return saved;
     } finally { setBusy(false); }
@@ -837,7 +860,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
         dialog.current?.showModal();
         dialog.current?.querySelector("input")?.focus();
       }}><Pencil size={18} aria-hidden /></button>
-      <dialog ref={dialog} className={row.kind === "shared" ? "meal-default-dialog deposit-dialog shared-cost-edit" : "meal-default-dialog deposit-dialog"} aria-labelledby={`deposit-${row.id}`}>
+      <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeWithMotion(event.currentTarget); }} className={row.kind === "shared" ? "meal-default-dialog deposit-dialog shared-cost-edit" : "meal-default-dialog deposit-dialog"} aria-labelledby={`deposit-${row.id}`}>
         <div className="entry-dialog-heading">
           <h2 id={`deposit-${row.id}`}>Update {category} info</h2>
           <button type="button" className="danger" disabled={busy} onClick={() => {
@@ -865,7 +888,7 @@ function LedgerCostCard({ row, mess, editable, save }: { row: Entry; mess: Mess;
             <input name={id} type="text" inputMode="decimal" pattern={row.kind === "deposit" ? signedMoneyAmount : positiveMoneyAmount} defaultValue={quantity(amount)} required />
           </Field>)}
           {row.kind !== "shared" && <Field label="Note"><textarea name="note" rows={3} maxLength={500} defaultValue={row.note} /></Field>}
-          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className="secondary" onClick={() => closeWithMotion(dialog.current)}>Cancel</button>
         </Form>
       </dialog>
     </>}
@@ -916,7 +939,7 @@ function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; 
         </td>;
       })}</tr>;
   })}</tbody></table></div>
-    {editing && <dialog ref={dialog} className="meal-default-dialog deposit-dialog" aria-labelledby="edit-meal-title" onClose={() => setEditing(null)}>
+    {editing && <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeWithMotion(event.currentTarget); }} className="meal-default-dialog deposit-dialog" aria-labelledby="edit-meal-title" onClose={() => setEditing(null)}>
       <h2 id="edit-meal-title">{t("Edit meal")}</h2>
       <p>{editing.person.name} · {formatDate(editing.day)}</p>
       {failed && <p className="notice error" role="alert">The meal could not be saved. Close this window to see the error.</p>}
@@ -924,12 +947,12 @@ function DailyMealTable({ mess, records, limit, editable, save }: { mess: Mess; 
         save={async payload => {
           setFailed(false);
           const saved = await save(payload);
-          if (saved) dialog.current?.close();
+          if (saved) closeWithMotion(dialog.current);
           else setFailed(true);
           return saved;
         }}>
         <MealFields counts={editing.counts} />
-        <button type="button" className="secondary" onClick={() => dialog.current?.close()}>{t("Cancel")}</button>
+        <button type="button" className="secondary" onClick={() => closeWithMotion(dialog.current)}>{t("Cancel")}</button>
       </Form>
     </dialog>}
   </>;
@@ -995,7 +1018,7 @@ function Members({ mess, period, user, manager, owner, save, generateReset }: {
     } finally { setGenerating(false); }
   }
   return <div className="stack">
-    <dialog ref={resetDialog} className="meal-default-dialog member-reset-dialog" aria-labelledby="member-reset-title" onClose={() => setSelectedMember(null)}>
+    <dialog ref={resetDialog} onCancel={event => { event.preventDefault(); closeWithMotion(event.currentTarget); }} className="meal-default-dialog member-reset-dialog" aria-labelledby="member-reset-title" onClose={() => setSelectedMember(null)}>
       <h2 id="member-reset-title">{t("Password reset code")}</h2>
       {selectedMember && <p><strong>{selectedMember.name}</strong></p>}
       {generating ? <p role="status">{t("Generating reset code…")}</p>
@@ -1005,7 +1028,7 @@ function Members({ mess, period, user, manager, owner, save, generateReset }: {
           <p>{t("Time remaining")} <span role="timer">{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</span></p>
           <p>{t("Share this one-time code privately with this member.")}</p>
         </> : <p>{t("This code has expired. Close this dialog to generate a new one.")}</p>}
-      <div className="actions"><button type="button" className="secondary" onClick={() => resetDialog.current?.close()}>{t("Close")}</button></div>
+      <div className="actions"><button type="button" className="secondary" onClick={() => closeWithMotion(resetDialog.current)}>{t("Close")}</button></div>
     </dialog>
     {manager && <div className="tabs"><button aria-pressed={!adding} onClick={() => setAdding(false)}>{t("All Members List")}</button>
       <button aria-pressed={adding} onClick={() => setAdding(true)}>{t("Add New Member")}</button></div>}

@@ -364,3 +364,32 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .shared-cost-edit .shared-split-row { min-height: 29px; padding: 2px 5px; gap: 5px; font-size: .82rem; }
 .shared-cost-edit .shared-split-amount { padding: 1px 4px; }
 .shared-cost-edit .shared-split-amount small { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .meal-default-dialog[open] { animation: dialog-in 200ms ease-out both; }
+  .meal-default-dialog[open]::backdrop { animation: backdrop-in 200ms ease-out both; }
+  .meal-default-dialog.dialog-leaving { animation: dialog-out 150ms ease-in both; }
+  .meal-default-dialog.dialog-leaving::backdrop { animation: backdrop-out 150ms ease-in both; }
+
+  @supports (animation-timeline: view()) {
+    :is(.member-balance-card, .deposit-card, .activity-card, .member-grid > .panel, .mess-summary, .personal-summary .stat, .meal-analyzer) {
+      animation: card-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 75%;
+    }
+    :is(.dashboard-grid > .mess-summary, .personal-summary .stat, .dashboard-grid .meal-analyzer, .member-balance-card) {
+      animation-name: home-card-rise;
+      animation-timing-function: ease-out;
+      animation-range: entry 0% entry 90%;
+    }
+  }
+}
+@keyframes dialog-in { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes dialog-out { to { opacity: 0; transform: translateY(8px) scale(.99); } }
+@keyframes backdrop-in { from { opacity: 0; } }
+@keyframes backdrop-out { to { opacity: 0; } }
+@keyframes card-reveal { from { opacity: .72; transform: translateY(12px); } }
+
+@keyframes home-card-rise {
+  from { opacity: .55; transform: translateY(30px); }
+  to { opacity: 1; transform: translateY(0); }
+}

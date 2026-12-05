@@ -1,7 +1,7 @@
 import express from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { auth, createMess, issueMemberReset, legacyMessId, listAccountMesses, readInvitingMess, readMess, writeMess } from "../../lib/store";
+import { auth, createMess, issueMemberReset, legacyMessId, listAccountMesses, readInvitingMess, readMess, writeMess, writeEntries, hasAccountRevision, readCurrentLedger } from "../../lib/store";
 import { importLedger, importSchema } from "../../lib/ledger-import";
 import { hashCode } from "../../lib/invite";
 import { activePeriod, dhakaNow, profilePhotoBytes, split, summarize, type Entry, type Mess, type Permission } from "../../lib/domain";
@@ -90,8 +90,8 @@ api.all("/api/ledger", async (req, res) => {
     }
     return owned;
   }
-  function workspaceResponse(record: { _id: string; data: Mess }, member: string) {
-    return { mess: publicMess(record.data), member, workspaceId: record._id, owner: isLegacyOwner(record._id) };
+  function workspaceResponse(record: { _id: string; revision: number; data: Mess }, member: string) {
+    return { revision: record.revision, mess: publicMess(record.data), member, workspaceId: record._id, owner: isLegacyOwner(record._id) };
   }
 
   check(req.method === "GET" || req.method === "POST", "Method not allowed.", 405);
@@ -117,196 +117,225 @@ api.all("/api/ledger", async (req, res) => {
     person.accountId = account.id;
     delete person.invite;
     check(await writeMess(record._id, record.revision, record.data), "The ledger changed. Reload and try again.", 409);
+    record.revision++;
     return res.json({ ...workspaceResponse(record, person.id), workspaces: await workspaces() });
   }
   const requestedId = req.get("x-mess-id");
-  const available = a ? [] : await workspaces();
   if (requestedId) check(requestedId === legacyMessId || id.safeParse(requestedId).success, "Invalid mess.");
+  const known = req.get("x-ledger-revision");
+  if (!a && requestedId && known && /^\d+$/.test(known)) {
+    const legacyEmail = requestedId === legacyMessId && !account.workspaceRegistration ? email : undefined;
+    if (await hasAccountRevision(requestedId, account.id, Number(known), legacyEmail, new Date(account.createdAt).toISOString())) {
+      return res.status(204).end();
+    }
+  }
+  const available = a ? [] : await workspaces();
   const workspaceId = requestedId ?? (a ? undefined : available[0]?.id);
   if (!workspaceId && !a) return res.json({ mess: null, workspaceId: null, workspaces: available });
   check(workspaceId, "Choose a mess first.");
-  const record = await readMess(workspaceId);
-  const user = record?.data.people.find(person => belongs(person, workspaceId));
-  check(record && user, "This account is not a member of the mess.", 403);
-  const mess = record.data;
-  const owner = isLegacyOwner(workspaceId);
-  if (!a) return res.json({ ...workspaceResponse(record, user.id), workspaces: available });
-  const manager = mess.manager === user.id;
-  const allows = (permission: Permission) => manager || user.permissions.includes(permission);
-  const manage = () => check(manager, "Only the manager can do this.", 403);
-  const member = (key: string) => {
-    const person = mess.people.find(person => person.id === key);
-    check(person, "Member not found.");
-    return person;
-  };
-  const period = activePeriod(mess);
-  const now = dhakaNow();
-  const current = () => {
-    check(period, "Start an accounting period first.");
-    return period;
-  };
-  const ledgerDate = (day: string) => check(day >= current().start && day <= now.date, "Choose a date in the active period through today.");
-  const entry = (data: Omit<Entry, "id" | "actor" | "createdAt">) => {
-    ledgerDate(data.date);
-    current().entries.push({ ...data, id: randomUUID(), actor: user.id, createdAt: new Date().toISOString() });
-  };
-  let invitation: string | undefined;
-  switch (a.op) {
-    case "import": {
-      manage();
-      const error = importLedger(mess, a.ledger, user, now.date);
-      check(!error, error ?? "");
-      break;
-    }
-    case "settings": manage(); mess.name = a.name; break;
-    case "rename": manage(); current().name = a.name; break;
-    case "period": {
-      manage();
-      check(a.start <= now.date, "The start date cannot be in the future.");
-      let opening: Record<string, number> = {};
-      if (period) {
-        check(a.start > period.start && !period.entries.some(row => row.date >= a.start), "Start after the current period and its last ledger entry.");
-        const { members, totals } = summarize(period, mess.people);
-        check(!totals.food || totals.meals, "Record meals before closing a period with meal costs.");
-        const lastDay = new Date(a.start + "T00:00:00Z");
-        lastDay.setUTCDate(lastDay.getUTCDate() - 1);
-        period.end = lastDay.toISOString().slice(0, 10);
-        if (a.carry) opening = Object.fromEntries(Object.entries(members).map(([key, value]) => [key, value.balance]));
+  const append = !!a && ["deposit", "food", "shared", "individual"].includes(a.op);
+  const entryChange = !!a && (append || ["meal", "updateMeal", "updateDeposit", "updateExpense", "removeEntry"].includes(a.op));
+  let initialPeriod: string | undefined;
+  for (let attempt = 0; ; attempt++) {
+    const partial = entryChange && attempt === 0 && known && String(Number(known)) === known && Number.isSafeInteger(Number(known))
+      ? await readCurrentLedger(workspaceId, Number(known)) : null;
+    const record = partial ?? await readMess(workspaceId);
+    const user = record?.data.people.find(person => belongs(person, workspaceId));
+    check(record && user, "This account is not a member of the mess.", 403);
+    const mess = record.data;
+    const owner = isLegacyOwner(workspaceId);
+    if (!a) return res.json({ ...workspaceResponse(record, user.id), workspaces: available });
+    const manager = mess.manager === user.id;
+    const allows = (permission: Permission) => manager || user.permissions.includes(permission);
+    const manage = () => check(manager, "Only the manager can do this.", 403);
+    const member = (key: string) => {
+      const person = mess.people.find(person => person.id === key);
+      check(person, "Member not found.");
+      return person;
+    };
+    const period = activePeriod(mess);
+    if (!attempt) initialPeriod = period?.id;
+    else check(initialPeriod === period?.id, "The active period changed. Reload and try again.", 409);
+    const now = dhakaNow();
+    const current = () => {
+      check(period, "Start an accounting period first.");
+      return period;
+    };
+    const ledgerDate = (day: string) => check(day >= current().start && day <= now.date, "Choose a date in the active period through today.");
+    const entry = (data: Omit<Entry, "id" | "actor" | "createdAt">) => {
+      ledgerDate(data.date);
+      current().entries.push({ ...data, id: randomUUID(), actor: user.id, createdAt: new Date().toISOString() });
+    };
+    let invitation: string | undefined;
+    switch (a.op) {
+      case "import": {
+        manage();
+        const error = importLedger(mess, a.ledger, user, now.date);
+        check(!error, error ?? "");
+        break;
       }
-      mess.periods.push({ id: randomUUID(), name: a.name, start: a.start, entries: [], opening });
-      break;
-    }
-    case "member": {
-      manage();
-      const email = a.email.toLowerCase();
-      check(!mess.people.some(person => person.email === email), "That email is already on the member list.");
-      invitation = randomBytes(18).toString("base64url");
-      mess.people.push({ id: randomUUID(), name: a.name, email, phone: a.phone, permissions: [], invite: hashCode(invitation), joinedAfter: new Date().toISOString() });
-      break;
-    }
-    case "permissions": manage(); member(a.member).permissions = [...new Set(a.permissions)]; break;
-    case "memberReset": {
-      check(owner, "Only the owner can issue password reset codes.", 403);
-      check(req.get("origin") === new URL(process.env.BETTER_AUTH_URL!).origin, "Invalid request origin.", 403);
-      const target = member(a.member);
-      check(target.id !== user.id, "Use Profile to change your own password.");
-      check(!target.accountId, "Owner reset codes are available only for original workspace accounts.");
-      const reset = await issueMemberReset(target.email, target.joinedAfter);
-      check(reset, "This member has no activated password account.");
-      return res.json(reset);
-    }
-    case "manager": manage(); mess.manager = member(a.member).id; break;
-    case "profile": user.name = a.name; user.phone = a.phone; break;
-    case "profileLanguage": user.language = a.language; break;
-    case "profilePhoto":
-      if (a.photo === null) delete user.photo;
-      else user.photo = a.photo;
-      break;
-    case "delete":
-      manage();
-      check(a.name === mess.name, "Enter the exact mess name.");
-      check(await writeMess(workspaceId, record.revision, null), "The ledger changed. Reload and try again.", 409);
-      return res.json({ mess: null, workspaceId: null, member: null, owner: false, workspaces: await workspaces() });
-    case "bazar":
-      check(manager || a.member === user.id, "You can change your own bazar dates.", 403);
-      member(a.member);
-      check(a.date >= current().start, "Choose a date in the active period.");
-      mess.bazar = mess.bazar.filter(row => row.period !== current().id || row.member !== a.member || row.date !== a.date);
-      if (!a.remove) mess.bazar.push({ member: a.member, period: current().id, date: a.date });
-      break;
-    case "deposit":
-      check(allows("deposit"), "Deposit permission required.", 403);
-      check(a.amount !== 0, "Enter a nonzero deposit.");
-      entry({ kind: "deposit", date: a.date, note: a.note, amounts: { [member(a.member).id]: a.amount } });
-      break;
-    case "mealDefaults":
-      check(allows("meal"), "Meal permission required.", 403);
-      mess.mealDefaults = a.counts;
-      break;
-    case "meal": {
-      check(allows("meal"), "Meal permission required.", 403);
-      check(Object.keys(a.counts).length, "Select at least one member.");
-      for (const key of Object.keys(a.counts)) member(key);
-      ledgerDate(a.date);
-      for (const row of current().entries) {
-        if (row.kind === "meal" && row.date === a.date && row.counts) {
-          for (const key of Object.keys(a.counts)) delete row.counts[key];
+      case "settings": manage(); mess.name = a.name; break;
+      case "rename": manage(); current().name = a.name; break;
+      case "period": {
+        manage();
+        check(a.start <= now.date, "The start date cannot be in the future.");
+        let opening: Record<string, number> = {};
+        if (period) {
+          check(a.start > period.start && !period.entries.some(row => row.date >= a.start), "Start after the current period and its last ledger entry.");
+          const { members, totals } = summarize(period, mess.people);
+          check(!totals.food || totals.meals, "Record meals before closing a period with meal costs.");
+          const lastDay = new Date(a.start + "T00:00:00Z");
+          lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+          period.end = lastDay.toISOString().slice(0, 10);
+          if (a.carry) opening = Object.fromEntries(Object.entries(members).map(([key, value]) => [key, value.balance]));
         }
+        mess.periods.push({ id: randomUUID(), name: a.name, start: a.start, entries: [], opening });
+        break;
       }
-      current().entries = current().entries.filter(row => row.kind !== "meal" || Object.keys(row.counts ?? {}).length);
-      entry({ kind: "meal", date: a.date, counts: a.counts });
-      break;
-    }
-    case "updateMeal": {
-      manage();
-      const meal = current().entries.find(row => row.id === a.entry && row.kind === "meal");
-      check(meal?.counts?.[a.member], "Meal entry not found.");
-      meal.counts[a.member] = a.counts;
-      break;
-    }
-    case "food": {
-      check(allows("expense"), "Expense permission required.", 403);
-      const shoppers = [...new Set(a.shoppers)].map(key => member(key).id);
-      const credits = a.credit ? split(a.cost, Object.fromEntries(shoppers.map(key => [key, 1]))) : undefined;
-      entry({ kind: "food", date: a.date, note: a.note, cost: a.cost, shoppers, credits });
-      break;
-    }
-    case "shared":
-      check(allows("expense"), "Expense permission required.", 403);
-      entry({ kind: "shared", date: a.date, note: a.note, cost: a.cost, amounts: split(a.cost, Object.fromEntries(a.members.map(key => [member(key).id, 1]))) });
-      break;
-    case "individual":
-      check(allows("expense"), "Expense permission required.", 403);
-      check(Object.keys(a.amounts).length, "Enter an amount for at least one member.");
-      Object.keys(a.amounts).forEach(member);
-      entry({ kind: "individual", date: a.date, note: a.note, amounts: a.amounts });
-      break;
-    case "updateDeposit": {
-      manage();
-      const deposit = current().entries.find(row => row.id === a.entry && row.kind === "deposit");
-      check(deposit?.amounts, "Deposit not found.");
-      const members = Object.keys(deposit.amounts);
-      check(Object.keys(a.amounts).length === members.length && members.every(id => a.amounts[id] !== undefined && a.amounts[id] !== 0), "Enter a nonzero amount for each member on this deposit.");
-      deposit.amounts = a.amounts;
-      deposit.note = a.note;
-      break;
-    }
-    case "updateExpense": {
-      manage();
-      const changes = a.changes;
-      const expense = current().entries.find(row => row.id === a.entry && row.kind === changes.kind);
-      check(expense, "Expense not found.");
-      if (changes.kind === "individual") {
-        const members = Object.keys(changes.amounts);
-        check(members.length, "Select at least one member.");
-        members.forEach(member);
-        expense.amounts = changes.amounts;
-      } else if (changes.kind === "shared") {
-        const previous = Object.keys(expense.amounts ?? {});
-        const members = changes.members ? [...new Set(changes.members)] : previous;
-        check(members.length, "Select at least one member.");
-        members.forEach(member);
-        if (expense.cost !== changes.cost || members.length !== previous.length || members.some(id => !previous.includes(id))) {
-          expense.amounts = split(changes.cost, Object.fromEntries(members.map(id => [id, 1])));
-        }
-        expense.cost = changes.cost;
-      } else if (expense.cost !== changes.cost) {
-        if (Object.keys(expense.credits ?? {}).length) {
-          expense.credits = split(changes.cost, Object.fromEntries(Object.keys(expense.credits!).map(id => [id, 1])));
-        }
-        expense.cost = changes.cost;
+      case "member": {
+        manage();
+        const email = a.email.toLowerCase();
+        check(!mess.people.some(person => person.email === email), "That email is already on the member list.");
+        invitation = randomBytes(18).toString("base64url");
+        mess.people.push({ id: randomUUID(), name: a.name, email, phone: a.phone, permissions: [], invite: hashCode(invitation), joinedAfter: new Date().toISOString() });
+        break;
       }
-      expense.note = changes.note;
-      break;
+      case "permissions": manage(); member(a.member).permissions = [...new Set(a.permissions)]; break;
+      case "memberReset": {
+        check(owner, "Only the owner can issue password reset codes.", 403);
+        check(req.get("origin") === new URL(process.env.BETTER_AUTH_URL!).origin, "Invalid request origin.", 403);
+        const target = member(a.member);
+        check(target.id !== user.id, "Use Profile to change your own password.");
+        check(!target.accountId, "Owner reset codes are available only for original workspace accounts.");
+        const reset = await issueMemberReset(target.email, target.joinedAfter);
+        check(reset, "This member has no activated password account.");
+        return res.json(reset);
+      }
+      case "manager": manage(); mess.manager = member(a.member).id; break;
+      case "profile": user.name = a.name; user.phone = a.phone; break;
+      case "profileLanguage": user.language = a.language; break;
+      case "profilePhoto":
+        if (a.photo === null) delete user.photo;
+        else user.photo = a.photo;
+        break;
+      case "delete":
+        manage();
+        check(a.name === mess.name, "Enter the exact mess name.");
+        check(await writeMess(workspaceId, record.revision, null), "The ledger changed. Reload and try again.", 409);
+        return res.json({ mess: null, workspaceId: null, member: null, owner: false, workspaces: await workspaces() });
+      case "bazar":
+        check(manager || a.member === user.id, "You can change your own bazar dates.", 403);
+        member(a.member);
+        check(a.date >= current().start, "Choose a date in the active period.");
+        mess.bazar = mess.bazar.filter(row => row.period !== current().id || row.member !== a.member || row.date !== a.date);
+        if (!a.remove) mess.bazar.push({ member: a.member, period: current().id, date: a.date });
+        break;
+      case "deposit":
+        check(allows("deposit"), "Deposit permission required.", 403);
+        check(a.amount !== 0, "Enter a nonzero deposit.");
+        entry({ kind: "deposit", date: a.date, note: a.note, amounts: { [member(a.member).id]: a.amount } });
+        break;
+      case "mealDefaults":
+        check(allows("meal"), "Meal permission required.", 403);
+        mess.mealDefaults = a.counts;
+        break;
+      case "meal": {
+        check(allows("meal"), "Meal permission required.", 403);
+        check(Object.keys(a.counts).length, "Select at least one member.");
+        for (const key of Object.keys(a.counts)) member(key);
+        ledgerDate(a.date);
+        for (const row of current().entries) {
+          if (row.kind === "meal" && row.date === a.date && row.counts) {
+            for (const key of Object.keys(a.counts)) delete row.counts[key];
+          }
+        }
+        current().entries = current().entries.filter(row => row.kind !== "meal" || Object.keys(row.counts ?? {}).length);
+        entry({ kind: "meal", date: a.date, counts: a.counts });
+        break;
+      }
+      case "updateMeal": {
+        manage();
+        const meal = current().entries.find(row => row.id === a.entry && row.kind === "meal");
+        check(meal?.counts?.[a.member], "Meal entry not found.");
+        meal.counts[a.member] = a.counts;
+        break;
+      }
+      case "food": {
+        check(allows("expense"), "Expense permission required.", 403);
+        const shoppers = [...new Set(a.shoppers)].map(key => member(key).id);
+        const credits = a.credit ? split(a.cost, Object.fromEntries(shoppers.map(key => [key, 1]))) : undefined;
+        entry({ kind: "food", date: a.date, note: a.note, cost: a.cost, shoppers, credits });
+        break;
+      }
+      case "shared":
+        check(allows("expense"), "Expense permission required.", 403);
+        entry({ kind: "shared", date: a.date, note: a.note, cost: a.cost, amounts: split(a.cost, Object.fromEntries(a.members.map(key => [member(key).id, 1]))) });
+        break;
+      case "individual":
+        check(allows("expense"), "Expense permission required.", 403);
+        check(Object.keys(a.amounts).length, "Enter an amount for at least one member.");
+        Object.keys(a.amounts).forEach(member);
+        entry({ kind: "individual", date: a.date, note: a.note, amounts: a.amounts });
+        break;
+      case "updateDeposit": {
+        manage();
+        const deposit = current().entries.find(row => row.id === a.entry && row.kind === "deposit");
+        check(deposit?.amounts, "Deposit not found.");
+        const members = Object.keys(deposit.amounts);
+        check(Object.keys(a.amounts).length === members.length && members.every(id => a.amounts[id] !== undefined && a.amounts[id] !== 0), "Enter a nonzero amount for each member on this deposit.");
+        deposit.amounts = a.amounts;
+        deposit.note = a.note;
+        break;
+      }
+      case "updateExpense": {
+        manage();
+        const changes = a.changes;
+        const expense = current().entries.find(row => row.id === a.entry && row.kind === changes.kind);
+        check(expense, "Expense not found.");
+        if (changes.kind === "individual") {
+          const members = Object.keys(changes.amounts);
+          check(members.length, "Select at least one member.");
+          members.forEach(member);
+          expense.amounts = changes.amounts;
+        } else if (changes.kind === "shared") {
+          const previous = Object.keys(expense.amounts ?? {});
+          const members = changes.members ? [...new Set(changes.members)] : previous;
+          check(members.length, "Select at least one member.");
+          members.forEach(member);
+          if (expense.cost !== changes.cost || members.length !== previous.length || members.some(id => !previous.includes(id))) {
+            expense.amounts = split(changes.cost, Object.fromEntries(members.map(id => [id, 1])));
+          }
+          expense.cost = changes.cost;
+        } else if (expense.cost !== changes.cost) {
+          if (Object.keys(expense.credits ?? {}).length) {
+            expense.credits = split(changes.cost, Object.fromEntries(Object.keys(expense.credits!).map(id => [id, 1])));
+          }
+          expense.cost = changes.cost;
+        }
+        expense.note = changes.note;
+        break;
+      }
+      case "removeEntry":
+        manage();
+        check(current().entries.some(row => row.id === a.entry), "Entry not found.");
+        current().entries = current().entries.filter(row => row.id !== a.entry);
+        break;
     }
-    case "removeEntry":
-      manage();
-      check(current().entries.some(row => row.id === a.entry), "Entry not found.");
-      current().entries = current().entries.filter(row => row.id !== a.entry);
-      break;
+    const saved = entryChange
+      ? await writeEntries(workspaceId, record.revision, current().id, current().entries, append)
+      : await writeMess(workspaceId, record.revision, mess);
+    if (!saved && (append || a.op === "meal") && attempt < 6) {
+      await new Promise(resolve => setTimeout(resolve, Math.random() * 5 * (attempt + 1)));
+      continue;
+    }
+    check(saved, "The ledger changed. Reload and try again.", 409);
+    const baseRevision = record.revision++;
+    if (entryChange && known === String(baseRevision)) {
+      return res.json({ workspaceId, revision: record.revision, periodId: current().id,
+        ...(append ? { appended: current().entries.at(-1) } : { entries: current().entries }) });
+    }
+    return res.json({ ...workspaceResponse(record, user.id), invitation });
   }
-  check(await writeMess(workspaceId, record.revision, mess), "The ledger changed. Reload and try again.", 409);
-  return res.json({ ...workspaceResponse(record, user.id), invitation });
 });
 api.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof InputError) return res.status(error.status).json({ error: error.message });

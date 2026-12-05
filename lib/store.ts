@@ -2,14 +2,13 @@ import { randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { MongoClient } from "mongodb";
-import mongoose from "mongoose";
-import type { Mess } from "./domain";
+import type { Entry, Mess } from "./domain";
 import { validCode } from "./invite";
 
 const globalDb = globalThis as typeof globalThis & {
   messAuth?: ReturnType<typeof makeAuth>;
   messAuthClient?: MongoClient;
-  messConnection?: ReturnType<typeof mongoose.connect>;
+
 };
 const database = () => process.env.MONGODB_DB || "amarmess";
 export const legacyMessId = "mess";
@@ -37,11 +36,14 @@ function makeAuth(client: MongoClient) {
     },
   });
 }
-export async function auth() {
-  const client = globalDb.messAuthClient ??= new MongoClient(uri(), {
+function databaseClient() {
+  return globalDb.messAuthClient ??= new MongoClient(uri(), {
     serverSelectionTimeoutMS: 8000,
     maxPoolSize: 8,
   });
+}
+export async function auth() {
+  const client = databaseClient();
   // Wait for a usable topology before the adapter starts making database calls.
   // MongoClient connects again when its cached topology has closed.
   await client.connect();
@@ -61,42 +63,48 @@ export async function issueMemberReset(email: string, joinedAfter?: string) {
   });
   return { resetCode: code, expiresAt: expiresAt.getTime() };
 }
-const schema = new mongoose.Schema({
-  _id: String,
-  revision: { type: Number, required: true },
-  data: { type: mongoose.Schema.Types.Mixed, required: true },
-}, { versionKey: false });
-schema.index({ "data.people.accountId": 1 });
-schema.index({ "data.people.invite": 1 });
-const Model = mongoose.models.MessLedger || mongoose.model("MessLedger", schema);
-async function connect() {
-  if (!globalDb.messConnection) {
-    globalDb.messConnection = mongoose.connect(uri(), { dbName: database(), serverSelectionTimeoutMS: 5000, maxPoolSize: 8 })
-      .catch(error => { globalDb.messConnection = undefined; throw error; });
-  }
-  await globalDb.messConnection;
-}
 type MessRecord = { _id: string; revision: number; data: Mess };
+const ledger = () => databaseClient().db(database()).collection<MessRecord>("messledgers", { ignoreUndefined: true });
+
 export async function readMess(id: string) {
-  await connect();
-  return Model.findById(id).lean<MessRecord>().exec();
+  return ledger().findOne({ _id: id });
 }
 export async function listAccountMesses(accountId: string) {
-  await connect();
-  return Model.find({ "data.people.accountId": accountId }, { "data.name": 1 }).sort({ _id: 1 })
-    .lean<Array<{ _id: string; data: Pick<Mess, "name"> }>>().exec();
+  return ledger().find({ "data.people.accountId": accountId }, { projection: { "data.name": 1 }, sort: { _id: 1 } }).toArray();
 }
 export async function readInvitingMess(email: string, invite: string) {
-  await connect();
-  return Model.findOne({ "data.people": { $elemMatch: { email, invite, accountId: { $exists: false } } } }).lean<MessRecord>().exec();
+  return ledger().findOne({ "data.people": { $elemMatch: { email, invite, accountId: { $exists: false } } } });
 }
 export async function createMess(id: string, data: Mess) {
-  await connect();
-  await Model.updateOne({ _id: id }, { $setOnInsert: { revision: 0, data } }, { upsert: true });
+  await ledger().createIndexes([{ key: { "data.people.accountId": 1 } }, { key: { "data.people.invite": 1 } }]);
+  await ledger().updateOne({ _id: id }, { $setOnInsert: { revision: 0, data } }, { upsert: true });
   return readMess(id);
 }
 export async function writeMess(id: string, revision: number, data: Mess | null) {
   const filter = { _id: id, revision };
-  if (data === null) return (await Model.deleteOne(filter)).deletedCount === 1;
-  return (await Model.updateOne(filter, { $set: { data }, $inc: { revision: 1 } })).modifiedCount === 1;
+  if (data === null) return (await ledger().deleteOne(filter)).deletedCount === 1;
+  return (await ledger().updateOne(filter, { $set: { data }, $inc: { revision: 1 } })).modifiedCount === 1;
+}
+
+export async function writeEntries(id: string, revision: number, periodId: string, entries: Entry[], append: boolean) {
+  const path = "data.periods.$.entries";
+  const change = append ? { $push: { [path]: entries[entries.length - 1] } } : { $set: { [path]: entries } };
+  return (await ledger().updateOne({ _id: id, revision, "data.periods.id": periodId }, { ...change, $inc: { revision: 1 } } as import("mongodb").UpdateFilter<MessRecord>)).modifiedCount === 1;
+}
+
+export async function hasAccountRevision(id: string, accountId: string, revision: number, legacyEmail: string | undefined, createdAt: string) {
+  const member = { "data.people.accountId": accountId };
+  const access = legacyEmail ? { $or: [member, { "data.people": { $elemMatch: {
+    accountId: { $exists: false }, email: legacyEmail,
+    $or: [{ joinedAfter: { $exists: false } }, { joinedAfter: { $lte: createdAt } }],
+  } } }] } : member;
+  return ledger().findOne({ _id: id, revision, ...access }, { projection: { _id: 1 } });
+}
+
+export async function readCurrentLedger(id: string, revision: number) {
+  return ledger().findOne({ _id: id, revision }, { projection: {
+    revision: 1, "data.manager": 1, "data.people.id": 1, "data.people.permissions": 1,
+    "data.people.accountId": 1, "data.people.email": 1, "data.people.joinedAfter": 1,
+    "data.periods": { $slice: -1 },
+  } });
 }
