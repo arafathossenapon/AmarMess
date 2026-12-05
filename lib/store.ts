@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { MongoClient } from "mongodb";
-import type { Entry, Mess } from "./domain";
+import { minPasswordLength, type Entry, type Mess } from "./domain";
 import { validCode } from "./invite";
 
 const globalDb = globalThis as typeof globalThis & {
@@ -22,7 +22,7 @@ function makeAuth(client: MongoClient) {
     secret: process.env.BETTER_AUTH_SECRET,
     baseURL: process.env.BETTER_AUTH_URL,
     database: mongodbAdapter(client.db(database()), { client, transaction: false }),
-    emailAndPassword: { enabled: true, minPasswordLength: 10, revokeSessionsOnPasswordReset: true },
+    emailAndPassword: { enabled: true, minPasswordLength, revokeSessionsOnPasswordReset: true },
     user: { additionalFields: { workspaceRegistration: { type: "boolean", required: false, input: false } } },
 
     databaseHooks: {

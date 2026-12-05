@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createAuthClient } from "better-auth/react";
 import { ArrowUpRight, CheckCircle2, Bell, CalendarDays, CircleDollarSign, KeyRound, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
 import PhoneApp, { disablePhonePush } from "./phone-app";
-import { activePeriod, dhakaNow, kindLabels, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
+import { activePeriod, dhakaNow, kindLabels, minPasswordLength, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
 import { LanguageContext, translate, useText } from "./language";
 
 const auth = createAuthClient();
@@ -151,13 +151,13 @@ function Login({ onLogin, error, setError }: { onLogin: () => Promise<void>; err
       {resetDone && !resetting && <p role="status" className="notice">Password reset. Sign in with your new password.</p>}
       {resetting ? <form key="reset-password" id="reset-password" name="reset-password" onSubmit={resetPassword}>
         <Field label="Owner reset code"><input name="code" required autoComplete="off" /></Field>
-        <Field label="New password"><input name="password" type="password" required minLength={10} maxLength={128} autoComplete="new-password" /></Field>
-        <Field label="Confirm password"><input name="confirm" type="password" required minLength={10} maxLength={128} autoComplete="new-password" /></Field>
+        <Field label="New password"><input name="password" type="password" required minLength={minPasswordLength} maxLength={128} autoComplete="new-password" /></Field>
+        <Field label="Confirm password"><input name="confirm" type="password" required minLength={minPasswordLength} maxLength={128} autoComplete="new-password" /></Field>
         <button className="primary" disabled={busy}>Reset password</button>
       </form> : <form key={accountForm} id={accountForm} name={accountForm} onSubmit={submit}>
         {register && <Field label="Name"><input name="name" required minLength={2} maxLength={90} autoComplete="name" /></Field>}
         <Field label="Email"><input id={emailField} name={emailField} required type="email" autoComplete="username" /></Field>
-        <Field label="Password"><input id={passwordField} name={passwordField} required type="password" minLength={register ? 10 : undefined} autoComplete={passwordField} /></Field>
+        <Field label="Password"><input id={passwordField} name={passwordField} required type="password" minLength={register ? minPasswordLength : undefined} autoComplete={passwordField} /></Field>
         {register && <details><summary>Invitation from the original AmarMess workspace</summary>
           <Field label="Legacy invitation code (optional)"><input name="code" autoComplete="off" /></Field>
         </details>}
@@ -329,7 +329,7 @@ export default function Home() {
   const period = mess ? activePeriod(mess) : undefined;
   const manager = !!user && mess?.manager === user.id;
   const can = (permission: "deposit" | "meal" | "expense") => manager || !!user?.permissions.includes(permission);
-  const shortcuts = [nav[0], nav[2], nav[4], accountNav[0], accountNav[1]];
+  const shortcuts = [nav[0], nav[4], accountNav[0], accountNav[1]];
   const navigation = <><nav aria-label={t("Workspace")}>{nav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
       <Icon size={19} />{t(item)}</button>)}</nav><nav className="account-nav" aria-label={t("Account")}>{accountNav.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}><span className="notification-icon"><Icon size={19} aria-hidden />{item === "Notifications" && badge}</span>{t(item)}</button>)}</nav><button className="logout" onClick={logout}><LogOut size={18} /> {t("Sign out")}</button></>;
   return <LanguageContext.Provider value={language}><div className="shell" lang={language}>
@@ -392,7 +392,7 @@ export default function Home() {
     </main>
     {mess && user && <nav className="mobile-shortcuts" aria-label={t("Quick navigation")}>
       {shortcuts.map(([item, Icon]) => <button key={item} onClick={() => go(item)} aria-current={page === item ? "page" : undefined}>
-        <span className="notification-icon"><Icon size={20} aria-hidden />{item === "Notifications" && badge}</span><span>{t(item === "Active Month Details" ? "Ledger" : item === "Add Meal" ? "Meals" : item)}</span>
+        <span className="notification-icon"><Icon size={20} aria-hidden />{item === "Notifications" && badge}</span><span>{t(item === "Active Month Details" ? "Ledger" : item)}</span>
       </button>)}
     </nav>}
   </div></LanguageContext.Provider>;
@@ -1178,7 +1178,7 @@ function Profile({ user, save }: { user: Person; save: Save }) {
     <Field label="Phone"><input name="phone" defaultValue={user.phone} type="tel" maxLength={32} /></Field>
   </Form></Panel><Panel title="Change password"><form onSubmit={changePassword}>
     <Field label="Current password"><input name="current" type="password" autoComplete="current-password" required /></Field>
-    <Field label="New password"><input name="next" type="password" autoComplete="new-password" minLength={10} required /></Field>
+    <Field label="New password"><input name="next" type="password" autoComplete="new-password" minLength={minPasswordLength} required /></Field>
     <button className="primary">{t("Update password")}</button>{status && <p role="status">{t(status)}</p>}
   </form></Panel></div></div>;
 }

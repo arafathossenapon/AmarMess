@@ -1,3 +1,5 @@
+export const minPasswordLength = 8;
+
 export const slots = ["breakfast", "lunch", "dinner"] as const;
 export type Counts = Record<typeof slots[number], number>;
 export type Permission = "deposit" | "meal" | "expense";
