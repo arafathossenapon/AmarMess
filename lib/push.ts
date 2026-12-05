@@ -9,7 +9,7 @@ type Device = PushSubscription & {
 export const pushDevices = () => databaseClient().db(database()).collection<Device>("pushdevices");
 export const pushConfigured = () => !!(process.env.WEB_PUSH_PUBLIC_KEY && process.env.WEB_PUSH_PRIVATE_KEY);
 
-export function sendPhonePush(device: PushSubscription, notification: { body: string; workspace?: string; category?: Entry["kind"] }) {
+function sendPhonePush(device: PushSubscription, notification: { body: string; workspace?: string; category?: Entry["kind"] }) {
   return sendNotification(device, JSON.stringify(notification), {
     TTL: 300, timeout: 4000,
     vapidDetails: { subject: new URL(process.env.BETTER_AUTH_URL!).origin,
@@ -17,17 +17,25 @@ export function sendPhonePush(device: PushSubscription, notification: { body: st
   });
 }
 
-export async function sendLedgerPush(workspace: string, mess: Mess, entry: Entry, actor: string) {
-  const recipients = mess.people.filter(person => person.id !== actor &&
-    (entry.kind === "food" || person.id in (entry.amounts ?? {}) || person.id in (entry.counts ?? {})));
+export function ledgerPushRecipients(mess: Mess, entry: Entry, previous?: Entry, mealMember?: string) {
+  if (mealMember) return mess.people.filter(person => person.id === mealMember);
+  const affected = new Set([
+    ...Object.keys(entry.amounts ?? {}), ...Object.keys(entry.counts ?? {}),
+    ...Object.keys(previous?.amounts ?? {}), ...Object.keys(previous?.counts ?? {}),
+  ]);
+  return mess.people.filter(person => entry.kind === "food" || affected.has(person.id));
+}
+
+export async function sendLedgerPush(workspace: string, mess: Mess, entry: Entry,
+  change: "added" | "updated" | "removed", previous?: Entry, mealMember?: string) {
+  const recipients = ledgerPushRecipients(mess, entry, previous, mealMember);
   const accounts = recipients.flatMap<Filter<Device>>(person => person.accountId
     ? [{ accountId: person.accountId }]
     : workspace === "mess" ? [{ email: person.email, legacy: true, createdAt: { $gte: person.joinedAfter ?? "" } }] : []);
   if (!accounts.length) return;
   const devices = await pushDevices().find({ $or: accounts }).toArray();
-  const labels = { meal: "Meal recorded", deposit: "Deposit recorded", food: "Meal cost recorded",
-    shared: "Shared cost recorded", individual: "Individual cost recorded" };
-  const notification = { body: labels[entry.kind], workspace, category: entry.kind };
+  const labels = { meal: "Meal", deposit: "Deposit", food: "Meal cost", shared: "Shared cost", individual: "Individual cost" };
+  const notification = { body: labels[entry.kind] + " " + change, workspace, category: entry.kind };
   for (let index = 0; index < devices.length; index += 10) {
     await Promise.all(devices.slice(index, index + 10).map(async ({ endpoint, keys, accountId }) => {
       try {

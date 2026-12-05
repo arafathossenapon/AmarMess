@@ -96,32 +96,6 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
     } finally { setBusy(false); }
   }
 
-  async function testPush() {
-    setBusy(true);
-    setMessage("");
-    try {
-      const registration = await navigator.serviceWorker.getRegistration();
-      const subscription = await registration?.pushManager.getSubscription();
-      if (!subscription) {
-        setSubscribed(false);
-        setMessage("Enable phone notifications again to reconnect this device.");
-        return;
-      }
-      const response = await pushRequest({ endpoint: subscription.endpoint, test: true });
-      if (response.status === 404 || response.status === 410) {
-        await subscription.unsubscribe();
-        setSubscribed(false);
-        setMessage("Enable phone notifications again to reconnect this device.");
-      } else if (response.ok) {
-        setMessage("Test sent. Check your phone’s notification bar.");
-      } else {
-        setMessage("The push service rejected the test. Try again.");
-      }
-    } catch {
-      setMessage("Could not send the test notification. Try again.");
-    } finally { setBusy(false); }
-  }
-
   const showInstall = !installed && !dismissed && (ios || android || prompt);
   const showPush = signedIn && (settings || installed || android) && key && (!ios || installed);
   if (!showInstall && !showPush) return null;
@@ -142,7 +116,6 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
       }}>Dismiss</button>
     </>}
     {showPush && !subscribed && <p>Allow phone notifications to receive ledger updates when AmarMess is closed.</p>}
-    {showPush && subscribed && settings && <button type="button" className="secondary" disabled={busy} onClick={testPush}>Send test notification</button>}
     {showPush && (!subscribed || settings) && <button className="secondary" type="button" disabled={busy}
       onClick={togglePush}>{subscribed ? "Turn off phone notifications" : "Enable phone notifications"}</button>}
     {message && <p role="status">{message}</p>}

@@ -164,9 +164,13 @@ api.all("/api/ledger", async (req, res) => {
       return period;
     };
     const ledgerDate = (day: string) => check(day >= current().start && day <= now.date, "Choose a date in the active period through today.");
+    const previousEntry = "entry" in a ? period?.entries.find(row => row.id === a.entry) : undefined;
+    const previous = previousEntry && { ...previousEntry };
+    let added: Entry | undefined;
     const entry = (data: Omit<Entry, "id" | "actor" | "createdAt">) => {
       ledgerDate(data.date);
-      current().entries.push({ ...data, id: randomUUID(), actor: user.id, createdAt: new Date().toISOString() });
+      added = { ...data, id: randomUUID(), actor: user.id, createdAt: new Date().toISOString() };
+      current().entries.push(added);
     };
     let invitation: string | undefined;
     switch (a.op) {
@@ -331,9 +335,12 @@ api.all("/api/ledger", async (req, res) => {
       continue;
     }
     check(saved, "The ledger changed. Reload and try again.", 409);
-    if (pushConfigured() && (append || a.op === "meal")) {
-      const savedEntry = current().entries.at(-1)!;
-      waitUntil(sendLedgerPush(workspaceId, mess, savedEntry, user.id).catch(() => console.warn("Ledger push failed")));
+    const savedEntry = added ?? previousEntry;
+    if (pushConfigured() && savedEntry) {
+      const change = added ? "added" : a.op === "removeEntry" ? "removed" : "updated";
+      const mealMember = a.op === "updateMeal" ? a.member : undefined;
+      waitUntil(sendLedgerPush(workspaceId, mess, savedEntry, change, previous, mealMember)
+        .catch(() => console.warn("Ledger push failed", savedEntry.kind, change)));
     }
     const baseRevision = record.revision++;
     if (entryChange && known === String(baseRevision)) {
