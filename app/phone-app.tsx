@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -28,7 +28,7 @@ export async function disablePhonePush() {
   }
 }
 
-export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; settings: boolean }) {
+export default function PhoneApp({ signedIn, settings, home = false }: { signedIn: boolean; settings: boolean; home?: boolean }) {
   const [prompt, setPrompt] = useState<InstallPrompt>();
   const [android, setAndroid] = useState(false);
   const [ios, setIos] = useState(false);
@@ -36,10 +36,14 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
   const [dismissed, setDismissed] = useState(false);
   const [key, setKey] = useState<string>();
   const [subscribed, setSubscribed] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission>();
+  const [offerHidden, setOfferHidden] = useState(true);
+  const offerShown = useRef(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
+    setOfferHidden(localStorage.getItem("amarmess-phone-push-offer") === "1");
     setAndroid(/Android/i.test(navigator.userAgent));
     setIos(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
     setInstalled(matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
@@ -58,6 +62,10 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
   useEffect(() => {
     if (!signedIn || !("PushManager" in window) || !("serviceWorker" in navigator)) return;
     let active = true;
+    const updatePermission = () => setPermission(Notification.permission);
+    updatePermission();
+    window.addEventListener("focus", updatePermission);
+    document.addEventListener("visibilitychange", updatePermission);
     void Promise.all([
       fetch("/api/push").then(response => response.json()),
       navigator.serviceWorker.getRegistration().then(registration => registration?.pushManager.getSubscription()),
@@ -68,26 +76,32 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
       setKey(config.key ?? undefined);
       setSubscribed(!!registered);
     }).catch(() => {});
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.removeEventListener("focus", updatePermission);
+      document.removeEventListener("visibilitychange", updatePermission);
+    };
   }, [signedIn]);
 
   async function togglePush() {
     setBusy(true);
     setMessage("");
     try {
-      if (subscribed) {
+      if (subscribed && Notification.permission === "granted") {
         await disablePhonePush();
         setSubscribed(false);
       } else {
-        if (await Notification.requestPermission() !== "granted") {
-          setMessage("Allow notifications in your browser or phone settings to enable alerts.");
+        const nextPermission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+        setPermission(nextPermission);
+        if (nextPermission !== "granted") {
+          setMessage("You can enable notifications later from Profile.");
           return;
         }
+        await navigator.serviceWorker.register("/sw.js");
         const registration = await navigator.serviceWorker.ready;
         const subscription = await registration.pushManager.getSubscription() ??
           await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-        try { await registerDevice(subscription); }
-        catch (error) { await subscription.unsubscribe(); throw error; }
+        await registerDevice(subscription);
         setSubscribed(true);
         setMessage("Phone notifications enabled.");
       }
@@ -96,9 +110,37 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
     } finally { setBusy(false); }
   }
 
-  const showInstall = !installed && !dismissed && (ios || android || prompt);
-  const showPush = signedIn && (settings || installed || android) && key && (!ios || installed);
-  if (!showInstall && !showPush) return null;
+  const showInstall = !settings && (!signedIn || home) && !installed && !dismissed && (ios || android || prompt);
+  const pushSupported = !!permission && (!ios || installed);
+  const showOffer = home && signedIn && (installed || android) && pushSupported &&
+    !!key && permission === "default" && !subscribed && !offerHidden;
+  useEffect(() => {
+    if (showOffer) {
+      offerShown.current = true;
+      localStorage.setItem("amarmess-phone-push-offer", "1");
+    }
+    if (!home && offerShown.current) setOfferHidden(true);
+  }, [home, showOffer]);
+
+  if (settings) {
+    const blocked = permission === "denied";
+    const enabled = permission === "granted" && subscribed;
+    return <section className="panel phone-notification-profile" aria-label="Phone notifications">
+      <div className="phone-notification-row">
+        <h2>Phone notifications</h2>
+        {blocked || !key || !pushSupported
+          ? <span className="phone-notification-badge">{blocked ? "Blocked" : "Unavailable"}</span>
+          : <div className="tabs"><button type="button" aria-pressed={enabled} disabled={busy}
+              onClick={togglePush}>{busy ? "Updating…" : enabled ? "On" : "Off · Enable"}</button></div>}
+      </div>
+      {blocked && <p>{android
+        ? "Open AmarMess in Chrome, then tap Site info → Permissions → Notifications → Allow. Reopen AmarMess and tap Enable. If Chrome notifications are off, turn them on in Android Settings."
+        : "Allow AmarMess notifications in your phone or browser settings, then return here to enable them."}</p>}
+      {ios && !installed && <p>Add AmarMess to your Home Screen and open it there to enable notifications.</p>}
+      {message && !blocked && <p role="status">{message}</p>}
+    </section>;
+  }
+  if (!showInstall && !showOffer) return null;
   return <section className="phone-app" aria-label="AmarMess on your phone">
     {showInstall && <>
       <div><strong>Install AmarMess</strong>
@@ -115,9 +157,14 @@ export default function PhoneApp({ signedIn, settings }: { signedIn: boolean; se
         setDismissed(true);
       }}>Dismiss</button>
     </>}
-    {showPush && !subscribed && <p>Allow phone notifications to receive ledger updates when AmarMess is closed.</p>}
-    {showPush && (!subscribed || settings) && <button className="secondary" type="button" disabled={busy}
-      onClick={togglePush}>{subscribed ? "Turn off phone notifications" : "Enable phone notifications"}</button>}
+    {showOffer && <>
+      <p>Get ledger updates on your phone.</p>
+      <button type="button" className="secondary" disabled={busy} onClick={async () => {
+        await togglePush();
+        setOfferHidden(true);
+      }}>Enable notifications</button>
+      <button type="button" className="secondary" onClick={() => setOfferHidden(true)}>Not now</button>
+    </>}
     {message && <p role="status">{message}</p>}
   </section>;
 }

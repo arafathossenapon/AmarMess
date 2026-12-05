@@ -404,3 +404,8 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 @media (pointer: fine) {
   .phone-app > div, .phone-app > div ~ button { display: none; }
 }
+
+.phone-notification-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.phone-notification-row h2 { margin: 0; }
+.phone-notification-badge { padding: 4px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: .82rem; }
+.phone-notification-profile p { margin: 8px 0 0; color: var(--muted); }

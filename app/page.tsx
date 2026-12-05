@@ -348,7 +348,7 @@ export default function Home() {
       </div>
     </dialog>
     <main className="workspace" ref={workspace}>
-    <PhoneApp signedIn={!!user} settings={page === "Profile"} />
+    <PhoneApp signedIn={!!user} settings={false} home={page === "Home"} />
       <header className="top">
         <div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : t("My Messes")}</h1></div>
         {user && <button type="button" className="identity profile-shortcut" aria-label={`${t("Profile")} · ${user.name}`} onClick={() => go("Profile")}>
@@ -1166,6 +1166,7 @@ function Profile({ user, save }: { user: Person; save: Save }) {
         </div>
       </form>
     </Panel>
+    <PhoneApp signedIn settings />
     <Panel title="Language">
       <div className="tabs" role="group" aria-label={t("Language")}>
         <button type="button" lang="en" disabled={languageBusy} aria-pressed={(user.language ?? "en") === "en"} onClick={() => void changeLanguage("en")}>English</button>
