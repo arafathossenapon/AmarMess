@@ -1,6 +1,7 @@
 import { sendNotification, type PushSubscription, type WebPushError } from "web-push";
 import type { Filter } from "mongodb";
 import type { Entry, Mess } from "./domain";
+import { ledgerPushBody, receivesLedgerActivity } from "./ledger-activity";
 import { databaseClient, database } from "./store";
 
 type Device = PushSubscription & {
@@ -19,11 +20,8 @@ function sendPhonePush(device: PushSubscription, notification: { body: string; w
 
 export function ledgerPushRecipients(mess: Mess, entry: Entry, previous?: Entry, mealMember?: string) {
   if (mealMember) return mess.people.filter(person => person.id === mealMember);
-  const affected = new Set([
-    ...Object.keys(entry.amounts ?? {}), ...Object.keys(entry.counts ?? {}),
-    ...Object.keys(previous?.amounts ?? {}), ...Object.keys(previous?.counts ?? {}),
-  ]);
-  return mess.people.filter(person => entry.kind === "food" || affected.has(person.id));
+  return mess.people.filter(person => receivesLedgerActivity(entry, person.id) ||
+    (previous && receivesLedgerActivity(previous, person.id)));
 }
 
 export async function sendLedgerPush(workspace: string, mess: Mess, entry: Entry,
@@ -34,10 +32,13 @@ export async function sendLedgerPush(workspace: string, mess: Mess, entry: Entry
     : workspace === "mess" ? [{ email: person.email, legacy: true, createdAt: { $gte: person.joinedAfter ?? "" } }] : []);
   if (!accounts.length) return;
   const devices = await pushDevices().find({ $or: accounts }).toArray();
-  const labels = { meal: "Meal", deposit: "Deposit", food: "Meal cost", shared: "Shared cost", individual: "Individual cost" };
-  const notification = { body: labels[entry.kind] + " " + change, workspace, category: entry.kind };
   for (let index = 0; index < devices.length; index += 10) {
-    await Promise.all(devices.slice(index, index + 10).map(async ({ endpoint, keys, accountId }) => {
+    await Promise.all(devices.slice(index, index + 10).map(async ({ endpoint, keys, accountId, email, legacy, createdAt }) => {
+      const person = recipients.find(member => member.accountId
+        ? member.accountId === accountId
+        : workspace === "mess" && legacy && member.email === email && createdAt >= (member.joinedAfter ?? ""));
+      if (!person) return;
+      const notification = { body: ledgerPushBody(entry, person.id, change), workspace, category: entry.kind };
       try {
         await sendPhonePush({ endpoint, keys }, notification);
       } catch (error) {

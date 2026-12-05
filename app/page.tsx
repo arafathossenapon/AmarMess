@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createAuthClient } from "better-auth/react";
 import { ArrowUpRight, CheckCircle2, Bell, CalendarDays, CircleDollarSign, KeyRound, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
+import { ledgerActivity, receivesLedgerActivity } from "../lib/ledger-activity";
 import PhoneApp, { disablePhonePush } from "./phone-app";
 import { activePeriod, dhakaNow, kindLabels, minPasswordLength, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
 import { LanguageContext, translate, useText } from "./language";
@@ -1189,28 +1190,20 @@ function Profile({ user, save }: { user: Person; save: Save }) {
 }
 function activityEntries(mess: Mess, memberId: string) {
   return mess.periods.flatMap(period => period.entries)
-    .filter(row => row.kind === "food" || memberId in (row.amounts ?? {}) || memberId in (row.counts ?? {}))
+    .filter(row => receivesLedgerActivity(row, memberId))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.date.localeCompare(a.date));
 }
 function Activity({ mess, user, updates }: { mess: Mess; user: Person; updates: Entry[] }) {
   const [limit, setLimit] = useState(12);
   return <section className="activity-feed" aria-label="Recent activity">
     {updates.length ? <ul>{updates.slice(0, limit).map(row => {
-      const ownAmount = row.amounts?.[user.id] ?? 0;
-      const ownCredit = row.credits?.[user.id] ?? 0;
+      const { message, note, credit } = ledgerActivity(row, user.id);
       const Icon = row.kind === "meal" ? Soup : row.kind === "deposit" ? Wallet : ShoppingBasket;
-      const message = {
-        meal: () => quantity(totalMeals(row.counts?.[user.id] ?? zero)) + " meals recorded for you",
-        deposit: () => money(Math.abs(ownAmount)) + (ownAmount < 0 ? " deducted from your deposits" : " added to your deposits"),
-        food: () => money(row.cost ?? 0) + (row.shoppers?.includes(user.id) ? " spent on a bazar you shopped for" : " recorded as meal cost"),
-        shared: () => money(ownAmount) + " charged to you for a shared expense",
-        individual: () => money(ownAmount) + " charged to you for an individual expense",
-      }[row.kind]();
       return <li key={row.id}><a className="activity-card" href={pageHash("Active Month Details") + "?category=" + row.kind}>
         <div className="activity-icon" data-kind={row.kind}><Icon size={22} aria-hidden /></div>
         <div><p className="activity-message">{message}</p>
-          {row.note && <p>{row.note}</p>}
-          {ownCredit > 0 && <p>{money(ownCredit)} credited to your deposits</p>}
+          {note && <p>{note}</p>}
+          {credit && <p>{credit}</p>}
           <footer><span>{kindLabels[row.kind]} · {nameOf(mess, row.actor)}</span><time dateTime={row.date}>{formatDate(row.date)}</time></footer>
         </div>
       </a></li>;
