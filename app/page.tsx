@@ -351,10 +351,15 @@ export default function Home() {
     <PhoneApp signedIn={!!user} settings={false} home={page === "Home"} />
       <header className="top">
         <div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : t("My Messes")}</h1></div>
-        {user && <button type="button" className="identity profile-shortcut" aria-label={`${t("Profile")} · ${user.name}`} onClick={() => go("Profile")}>
-          <MemberAvatar person={user} />
-          <span>{user.name}<small>{t(manager ? "Manager" : "Member")}</small></span>
-        </button>}
+        {user && <div className="top-account">
+          {page === "Home" && <button type="button" className="desktop-notification" aria-label={t("Notifications") + (unread ? " (" + unread + ")" : "")} onClick={() => go("Notifications")}>
+            <span className="notification-icon"><Bell size={23} aria-hidden />{badge}</span>
+          </button>}
+          <button type="button" className="identity profile-shortcut" aria-label={`${t("Profile")} · ${user.name}`} onClick={() => go("Profile")}>
+            <MemberAvatar person={user} />
+            <span>{user.name}<small>{t(manager ? "Manager" : "Member")}</small></span>
+          </button>
+        </div>}
       </header>
       {error && <div role="alert" className="notice error">{error}</div>}
       {feedback && <div role="status" className="notice">{t(feedback)}</div>}
@@ -474,7 +479,7 @@ function Overview({ mess, period, user, go }: { mess: Mess; period?: Period; use
         <header className="member-balance-header">
           <div className="identity">
             <MemberAvatar person={person} />
-            <div><h3>{person.name}</h3><p className={balanceClass}>{t(row.balance < 0 ? "Owes" : row.balance > 0 ? "Receives" : "Settled")}</p></div>
+            <div><h3 title={person.name}>{person.name}</h3><p className={balanceClass}>{t(row.balance < 0 ? "Owes" : row.balance > 0 ? "Receives" : "Settled")}</p></div>
           </div>
           <div className="member-balance"><span>{t("Balance")}</span><strong className={balanceClass}>{money(row.balance)}</strong></div>
         </header>

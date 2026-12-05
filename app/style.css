@@ -409,3 +409,22 @@ html:has(.workspace-drawer[open]) { overflow: hidden; }
 .phone-notification-row h2 { margin: 0; }
 .phone-notification-badge { padding: 4px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: .82rem; }
 .phone-notification-profile p { margin: 8px 0 0; color: var(--muted); }
+
+.top-account { display: flex; align-items: center; gap: 14px; }
+.desktop-notification { display: none; }
+@media (min-width: 941px) {
+  .desktop-notification { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: #946500; background: #fff2bf; border-radius: 10px; }
+  .desktop-notification:hover { background: #ffe7a0; }
+  .desktop-notification .notification-badge { color: #b42318; font-weight: 800; }
+}
+.member-balance-header .identity > div { min-width: 0; }
+.member-balance-header h3, .member-balance-header .identity p {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.member-balance { flex: none; max-width: none; white-space: nowrap; }
+.member-balance-details dd { white-space: nowrap; }
+@media (max-width: 760px) {
+  .member-balance-header { gap: 8px; }
+  .member-balance-header .identity { flex: 1; gap: 8px; }
+  .member-balance strong { font-size: clamp(1rem, 5.5cqi, 1.35rem); }
+}
