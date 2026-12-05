@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createAuthClient } from "better-auth/react";
 import { ArrowUpRight, CheckCircle2, Bell, CalendarDays, CircleDollarSign, KeyRound, LayoutDashboard, LogOut, Menu, Pencil, Settings, ShoppingBasket, Soup, UserRound, Users, Wallet, X } from "lucide-react";
+import PhoneApp, { disablePhonePush } from "./phone-app";
 import { activePeriod, dhakaNow, kindLabels, money, profilePhotoBytes, quantity, slots, split, summarize, totalMeals, zero, type Counts, type Entry, type Language, type Mess, type Period, type Person } from "../lib/domain";
 import { LanguageContext, translate, useText } from "./language";
 
@@ -186,12 +187,18 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   async function load(selected?: string) {
     try {
-      const remembered = selected ?? sessionStorage.getItem("amarmess-workspace");
+      const url = new URL(window.location.href);
+      const fromPush = url.searchParams.get("workspace");
+      const remembered = selected ?? fromPush ?? sessionStorage.getItem("amarmess-workspace");
       let response = await fetch("/api/ledger", { headers: remembered ? { "x-mess-id": remembered } : {} });
       if (response.status === 403 && remembered && !selected) response = await fetch("/api/ledger");
       if (response.status === 401) { setState(null); return false; }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+      if (fromPush) {
+        url.searchParams.delete("workspace");
+        window.history.replaceState(null, "", url);
+      }
       setState(data);
       return true;
     } catch (error) { setError(error instanceof Error ? error.message : "Could not load the ledger."); return false; }
@@ -308,12 +315,13 @@ export default function Home() {
     setPage(next); setFeedback(""); setError(""); setEntryConfirmation(null);
   };
   async function logout() {
+    await disablePhonePush().catch(console.error);
     const result = await auth.signOut();
     if (result.error) { setError(result.error.message ?? "Sign out failed."); return; }
     setState(null); go("Home");
   }
   if (loading) return <main className="loading"><Brand /><p>Loading workspace…</p></main>;
-  if (!state) return <Login onLogin={async () => { await load(); }} error={error} setError={setError} />;
+  if (!state) return <><Login onLogin={async () => { await load(); }} error={error} setError={setError} /><PhoneApp signedIn={false} settings={false} /></>;
   const mess = state.mess;
   const user = mess?.people.find(person => person.id === state.member);
   const language = user?.language ?? "en";
@@ -340,6 +348,7 @@ export default function Home() {
       </div>
     </dialog>
     <main className="workspace" ref={workspace}>
+    <PhoneApp signedIn={!!user} settings={page === "Profile"} />
       <header className="top">
         <div><p>{mess?.name ?? "Your workspace"}</p><h1>{mess ? t(page) : t("My Messes")}</h1></div>
         {user && <button type="button" className="identity profile-shortcut" aria-label={`${t("Profile")} · ${user.name}`} onClick={() => go("Profile")}>

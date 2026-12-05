@@ -1,3 +1,5 @@
+import { waitUntil } from "@vercel/functions";
+import { pushConfigured, sendLedgerPush } from "../../lib/push";
 import express from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -329,6 +331,10 @@ api.all("/api/ledger", async (req, res) => {
       continue;
     }
     check(saved, "The ledger changed. Reload and try again.", 409);
+    if (pushConfigured() && (append || a.op === "meal")) {
+      const savedEntry = current().entries.at(-1)!;
+      waitUntil(sendLedgerPush(workspaceId, mess, savedEntry, user.id).catch(() => console.warn("Ledger push failed")));
+    }
     const baseRevision = record.revision++;
     if (entryChange && known === String(baseRevision)) {
       return res.json({ workspaceId, revision: record.revision, periodId: current().id,

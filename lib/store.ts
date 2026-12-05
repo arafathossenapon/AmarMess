@@ -10,7 +10,7 @@ const globalDb = globalThis as typeof globalThis & {
   messAuthClient?: MongoClient;
 
 };
-const database = () => process.env.MONGODB_DB || "amarmess";
+export const database = () => process.env.MONGODB_DB || "amarmess";
 export const legacyMessId = "mess";
 function uri() {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required");
@@ -36,7 +36,7 @@ function makeAuth(client: MongoClient) {
     },
   });
 }
-function databaseClient() {
+export function databaseClient() {
   return globalDb.messAuthClient ??= new MongoClient(uri(), {
     serverSelectionTimeoutMS: 8000,
     maxPoolSize: 8,
