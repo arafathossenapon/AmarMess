@@ -1,7 +1,7 @@
 self.addEventListener("push", event => {
   if (!event.data) return;
-  const { body, workspace, category } = event.data.json();
-  event.waitUntil(self.registration.showNotification("AmarMess", {
+  const { title, body, workspace, category } = event.data.json();
+  event.waitUntil(self.registration.showNotification(title || "AmarMess", {
     body, icon: "/amarmess-192.png", data: { workspace, category },
   }));
 });

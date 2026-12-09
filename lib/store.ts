@@ -103,7 +103,7 @@ export async function hasAccountRevision(id: string, accountId: string, revision
 
 export async function readCurrentLedger(id: string, revision: number) {
   return ledger().findOne({ _id: id, revision }, { projection: {
-    revision: 1, "data.manager": 1, "data.people.id": 1, "data.people.permissions": 1,
+    revision: 1, "data.name": 1, "data.manager": 1, "data.people.id": 1, "data.people.permissions": 1,
     "data.people.accountId": 1, "data.people.email": 1, "data.people.joinedAfter": 1,
     "data.periods": { $slice: -1 },
   } });

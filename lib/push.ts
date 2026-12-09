@@ -10,7 +10,7 @@ type Device = PushSubscription & {
 export const pushDevices = () => databaseClient().db(database()).collection<Device>("pushdevices");
 export const pushConfigured = () => !!(process.env.WEB_PUSH_PUBLIC_KEY && process.env.WEB_PUSH_PRIVATE_KEY);
 
-function sendPhonePush(device: PushSubscription, notification: { body: string; workspace?: string; category?: Entry["kind"] }) {
+function sendPhonePush(device: PushSubscription, notification: { title: string; body: string; workspace?: string; category?: Entry["kind"] }) {
   return sendNotification(device, JSON.stringify(notification), {
     TTL: 300, urgency: "high", timeout: 4000,
     vapidDetails: { subject: new URL(process.env.BETTER_AUTH_URL!).origin,
@@ -38,7 +38,7 @@ export async function sendLedgerPush(workspace: string, mess: Mess, entry: Entry
         ? member.accountId === accountId
         : workspace === "mess" && legacy && member.email === email && createdAt >= (member.joinedAfter ?? ""));
       if (!person) return;
-      const notification = { body: ledgerPushBody(entry, person.id, change), workspace, category: entry.kind };
+      const notification = { title: "From " + mess.name, body: ledgerPushBody(entry, person.id, change), workspace, category: entry.kind };
       try {
         await sendPhonePush({ endpoint, keys }, notification);
       } catch (error) {
